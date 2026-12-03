@@ -476,12 +476,10 @@
     chatSessionId = "s_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
     $("msgs").innerHTML = "";
     add("bot", "Hola. Soy tu tutor. No te daré respuestas directas: te haré preguntas para que analices tu propio avance. ¿Qué te gustaría revisar de tu panel?");
-    $("chips").innerHTML = ["¿Cómo me fue en los cuestionarios?", "¿Cuánto he estudiado?", "¿En qué preguntas me equivoqué?", "¿Cómo puedo mejorar mi rendimiento?"]
-      .map(function (c) { return '<button type="button" class="chip">' + c + "</button>"; }).join("");
+
   }
 
   // ---------- Eventos ----------
-  $("chips").addEventListener("click", function (e) { if (e.target.classList.contains("chip")) send(e.target.textContent); });
   $("composer").addEventListener("submit", function (e) { e.preventDefault(); send($("msg").value); });
   $("msg").addEventListener("input", function () {
     this.style.height = "auto";
