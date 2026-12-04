@@ -124,16 +124,21 @@ class MoodleSRLParser:
     @staticmethod
     def limpiar_contenido_curso(raw_data):
         """ Limpia core_course_get_contents """
-        # Sirve para mapear IDs de módulos (cmid) con sus nombres reales para el prompt del LLM
+        # Sirve para mapear IDs de módulos (cmid) e instancias con su nombre y sección/unidad
+        if not isinstance(raw_data, list):
+            return []
         modulos = []
         for seccion in raw_data:
+            sec_num = seccion.get('section', 0)
+            sec_nom = seccion.get('name') or f"Unidad {sec_num}"
             for modulo in seccion.get('modules', []):
                 modulos.append({
                     "cmid": modulo.get('id'),
                     "instancia_id": modulo.get('instance'), # ID real del quiz o scorm
-                    "tipo": modulo.get('modname'),          # 'quiz', 'assign', etc.
+                    "tipo": modulo.get('modname'),          # 'quiz', 'scorm', 'assign', etc.
                     "nombre": modulo.get('name'),
-                    "seccion": seccion.get('name')
+                    "seccion_numero": sec_num,
+                    "seccion": sec_nom
                 })
         return modulos
 

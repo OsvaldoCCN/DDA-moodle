@@ -120,17 +120,36 @@ def login(datos: LoginIn):
 def lad(estudiante_id: int, course_id: int = Query(..., description="ID del curso en Moodle (moodle_courseid)")):
     est = _estudiante(estudiante_id)
 
-    # Catálogo de nombres de actividades del curso
+    # Catálogo de nombres y secciones de actividades del curso
     nombres_quiz: Dict[int, str] = {}
     nombres_scorm: Dict[int, str] = {}
-    for act in _consulta(
-        "SELECT tipo, instancia_id, nombre FROM actividades_curso WHERE moodle_courseid = %s",
-        (course_id,),
-    ):
+    catalogo_scorm: List[Dict[str, Any]] = []
+    try:
+        acts = _consulta(
+            """SELECT tipo, instancia_id, nombre, seccion_numero, seccion_nombre
+               FROM actividades_curso WHERE moodle_courseid = %s""",
+            (course_id,),
+        )
+    except Exception:
+        acts = [
+            {**a, "seccion_numero": 0, "seccion_nombre": None}
+            for a in _consulta(
+                "SELECT tipo, instancia_id, nombre FROM actividades_curso WHERE moodle_courseid = %s",
+                (course_id,),
+            )
+        ]
+
+    for act in acts:
         if act["tipo"] == "quiz":
             nombres_quiz[act["instancia_id"]] = act["nombre"]
         elif act["tipo"] == "scorm":
             nombres_scorm[act["instancia_id"]] = act["nombre"]
+            catalogo_scorm.append({
+                "scorm_id": act["instancia_id"],
+                "nombre": act["nombre"],
+                "seccion_numero": act.get("seccion_numero") or 0,
+                "seccion_nombre": act.get("seccion_nombre"),
+            })
 
     # Cuestionarios: mejor nota por quiz en el curso
     quizzes: Dict[int, Dict[str, Any]] = {}
@@ -240,8 +259,13 @@ def lad(estudiante_id: int, course_id: int = Query(..., description="ID del curs
     # Resumen calculado al vuelo para el curso
     notas = [q["mejor_nota"] for q in quizzes_lista]
     promedio = sum(notas) / len(notas) if notas else 0.0
-    items = len(quizzes_lista) + len(scorm_lista)
-    hechos = sum(1 for q in quizzes_lista if q["completado"]) + sum(1 for s in scorm_lista if s["completado"])
+    quizzes_completados = sum(1 for q in quizzes_lista if q["completado"])
+    quizzes_total = max(len(nombres_quiz), len(quizzes_lista))
+    scorm_completados = sum(1 for s in scorm_lista if s["completado"])
+    scorm_total = max(len(nombres_scorm), len(scorm_lista))
+
+    items = quizzes_total + scorm_total
+    hechos = quizzes_completados + scorm_completados
     progreso = round(hechos / items * 100) if items else 0
     if not items or promedio < NOTA_MAX * 0.64 or progreso < 50:
         riesgo = "alto" if items else "medio"
@@ -249,6 +273,62 @@ def lad(estudiante_id: int, course_id: int = Query(..., description="ID del curs
         riesgo = "medio"
     else:
         riesgo = "bajo"
+
+    # Avance de SCORMs agrupado por unidad/sección del curso
+    unidades_map: Dict[tuple, Dict[str, Any]] = {}
+    ids_en_catalogo = set()
+    fuente_scorms = list(catalogo_scorm)
+    for c in fuente_scorms:
+        ids_en_catalogo.add(c["scorm_id"])
+    for s in scorm_lista:
+        if s["scorm_id"] not in ids_en_catalogo:
+            fuente_scorms.append({
+                "scorm_id": s["scorm_id"],
+                "nombre": s["nombre"],
+                "seccion_numero": 0,
+                "seccion_nombre": "Sin unidad",
+            })
+
+    for item in fuente_scorms:
+        sid = item["scorm_id"]
+        sec_num = int(item.get("seccion_numero") or 0)
+        sec_nom = item.get("seccion_nombre") or (f"Unidad {sec_num}" if sec_num else "General")
+        clave = (sec_num, sec_nom)
+        u = unidades_map.setdefault(
+            clave,
+            {
+                "seccion_numero": sec_num,
+                "unidad": sec_nom,
+                "total": 0,
+                "completados": 0,
+                "en_progreso": 0,
+                "pendientes": 0,
+                "scorms": [],
+            },
+        )
+        est_s = scorm.get(sid)
+        if est_s and est_s["completado"]:
+            estado_u = "completado"
+            u["completados"] += 1
+        elif est_s:
+            estado_u = "en_progreso"
+            u["en_progreso"] += 1
+        else:
+            estado_u = "pendiente"
+            u["pendientes"] += 1
+        u["total"] += 1
+        u["scorms"].append({
+            "scorm_id": sid,
+            "nombre": item["nombre"],
+            "estado": estado_u,
+        })
+
+    scorm_por_unidad = []
+    for clave in sorted(unidades_map.keys(), key=lambda k: (k[0], k[1])):
+        u = unidades_map[clave]
+        u["scorms"].sort(key=lambda x: x["scorm_id"])
+        u["porcentaje"] = round(u["completados"] / u["total"] * 100) if u["total"] else 0
+        scorm_por_unidad.append(u)
 
     tiempo_scorm_min = sum(s["minutos"] for s in scorm_lista)
     tiempo_quiz_min = round(sum(q["minutos"] for q in quizzes_lista))
@@ -258,9 +338,10 @@ def lad(estudiante_id: int, course_id: int = Query(..., description="ID del curs
         "course_id": course_id,
         "resumen": {
             "promedio_quizzes": round(promedio, 1),
-            "quizzes_completados": sum(1 for q in quizzes_lista if q["completado"]),
-            "quizzes_total": len(quizzes_lista),
-            "scorm_completados": sum(1 for s in scorm_lista if s["completado"]),
+            "quizzes_completados": quizzes_completados,
+            "quizzes_total": quizzes_total,
+            "scorm_completados": scorm_completados,
+            "scorm_total": scorm_total,
             "scorm_iniciados": len(scorm_lista),
             "tiempo_scorm_min": tiempo_scorm_min,
             "tiempo_total_min": tiempo_scorm_min + tiempo_quiz_min,
@@ -283,6 +364,7 @@ def lad(estudiante_id: int, course_id: int = Query(..., description="ID del curs
             for q in quizzes_lista
         ],
         "scorm": scorm_lista,
+        "scorm_por_unidad": scorm_por_unidad,
         "intentos_scorm": intentos_scorm,
         "intentos_quiz": intentos_quiz,
     }

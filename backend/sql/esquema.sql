@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS actividades_curso (
     tipo ENUM('quiz', 'scorm') NOT NULL,
     instancia_id INT NOT NULL,
     nombre VARCHAR(255) NOT NULL,
+    seccion_numero INT DEFAULT 0,
+    seccion_nombre VARCHAR(255) NULL,
     fecha_cierre INT DEFAULT 0,
     actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uq_actividad (moodle_courseid, tipo, instancia_id)

@@ -604,3 +604,129 @@ tbody tr:hover {
   min-height: 18px;
   margin: 0;
 }
+
+/* ---------- Matriz de avance SCORM por unidad ---------- */
+.unit-legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--soft);
+  flex-wrap: wrap;
+}
+
+.unit-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.unit-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.unit-dot.done {
+  background: var(--accent);
+}
+
+.unit-dot.progress {
+  background: transparent;
+  border: 1.5px solid var(--accent);
+}
+
+.unit-dot.pending {
+  background: transparent;
+  border: 1.5px solid var(--line);
+}
+
+.units-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.unit-card {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.unit-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.unit-title {
+  font-weight: 500;
+  font-size: 13.5px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unit-count {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.unit-bar {
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(230, 235, 238, 0.08);
+  overflow: hidden;
+}
+
+.unit-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 99px;
+  transition: width .25s ease;
+}
+
+.unit-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.unit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  color: var(--soft);
+  max-width: 100%;
+}
+
+.unit-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unit-chip.done {
+  border-color: rgba(184, 146, 58, 0.55);
+  background: var(--tint);
+  color: var(--ink);
+}
+
+.unit-chip.progress {
+  border-style: dashed;
+  border-color: var(--accent);
+  color: var(--ink);
+}

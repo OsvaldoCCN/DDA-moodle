@@ -143,7 +143,9 @@ def consultar_lad_estudiante(estudiante_id: int, moodle_courseid: int) -> str:
         # Cálculos idénticos a api.py (GET /api/lad)
         notas = [q["mejor_nota"] for q in quizzes_lista]
         promedio = sum(notas) / len(notas) if notas else 0.0
-        items = len(quizzes_lista) + len(scorm_lista)
+        quizzes_total = max(len(nombres_quiz), len(quizzes_lista))
+        scorm_total = max(len(nombres_scorm), len(scorm_lista))
+        items = quizzes_total + scorm_total
         hechos = sum(1 for q in quizzes_lista if q["completado"]) + sum(1 for s in scorm_lista if s["completado"])
         progreso = round(hechos / items * 100) if items else 0
         if not items or promedio < NOTA_MAX * 0.64 or progreso < 50:
@@ -159,8 +161,8 @@ def consultar_lad_estudiante(estudiante_id: int, moodle_courseid: int) -> str:
 
         lines = [
             f"=== PANEL LAD DEL ESTUDIANTE {estudiante_id} (CURSO {moodle_courseid}) ===",
-            f"- Material interactivo (SCORM) completado: {sum(1 for s in scorm_lista if s['completado'])}/{len(scorm_lista)}",
-            f"- Cuestionarios completados: {sum(1 for q in quizzes_lista if q['completado'])}/{len(quizzes_lista)}",
+            f"- Material interactivo (SCORM) completado: {sum(1 for s in scorm_lista if s['completado'])}/{scorm_total}",
+            f"- Cuestionarios completados: {sum(1 for q in quizzes_lista if q['completado'])}/{quizzes_total}",
             f"- Promedio en cuestionarios: {promedio:.1f}",
             f"- Tiempo total de estudio: {tiempo_total_min} min (SCORM: {tiempo_scorm_min} min, Quizzes: {tiempo_quiz_min} min)",
             f"- Progreso general del curso: {progreso}% | Nivel de riesgo SRL: {riesgo}",

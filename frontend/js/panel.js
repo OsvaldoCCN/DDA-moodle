@@ -14,7 +14,7 @@
 
   var estId = null, courseId = null;
   var data = null, scormSel = null;
-  var chartEvol = null, chartScatter = null, chartTiempo = null;
+  var chartEvol = null, chartScatter = null, chartTiempo = null, chartUnidades = null;
 
   // ---------- Utilidades ----------
   function esc(x) {
@@ -89,6 +89,33 @@
 
   function quizPct(a) { return a.nota_maxima > 0 ? Math.round(a.nota / a.nota_maxima * 100) : 0; }
 
+  function traducirEstado(estado) {
+    var e = String(estado || "").toLowerCase().trim();
+    if (e === "completed" || e === "finished" || e === "passed" || e === "completado" || e === "finalizado") {
+      return { texto: "Completado", done: true };
+    }
+    if (e === "incomplete" || e === "inprogress" || e === "incompleto" || e === "en progreso") {
+      return { texto: "En progreso", done: false };
+    }
+    if (e === "failed" || e === "reprobado") return { texto: "Reprobado", done: false };
+    if (e === "abandoned" || e === "abandonado") return { texto: "Abandonado", done: false };
+    if (e === "overdue" || e === "vencido") return { texto: "Vencido", done: false };
+    if (e === "not attempted" || e === "sin intentar") return { texto: "Sin intentar", done: false };
+    if (e === "browsed" || e === "revisado") return { texto: "Revisado", done: false };
+    return { texto: estado ? String(estado) : "-", done: false };
+  }
+
+  var ACTIVITY_COLORS = [
+    { bg: "rgba(184, 146, 58, 0.72)", border: "#B8923A" },  // dorado
+    { bg: "rgba(78, 168, 160, 0.72)", border: "#4EA8A0" },  // turquesa
+    { bg: "rgba(107, 163, 214, 0.72)", border: "#6BA3D6" }, // azul cielo
+    { bg: "rgba(217, 119, 87, 0.72)", border: "#D97757" },  // terracota
+    { bg: "rgba(126, 184, 117, 0.72)", border: "#7EB875" }, // verde salvia
+    { bg: "rgba(167, 139, 250, 0.72)", border: "#A78BFA" }, // lavanda
+    { bg: "rgba(232, 176, 89, 0.72)", border: "#E8B059" },  // ámbar
+    { bg: "rgba(224, 122, 159, 0.72)", border: "#E07A9F" }  // rosa
+  ];
+
   function lastBy(arr, key) {
     var m = {};
     arr.forEach(function (a) { if (!m[a[key]] || a.intento >= m[a[key]].intento) m[a[key]] = a; });
@@ -109,29 +136,19 @@
 
     renderPerformance();
 
-    // Avance
-    var all = data.scorm.length + data.quizzes.length;
-    var done = data.scorm.filter(function (s) { return s.completado; }).length + data.quizzes.filter(function (q) { return q.completado; }).length;
-    $("kpi-avance").textContent = done + " / " + all;
+    // Avance del curso (hechos / total del catálogo)
+    var res = data.resumen || {};
+    var scDone = res.scorm_completados != null ? res.scorm_completados : data.scorm.filter(function (s) { return s.completado; }).length;
+    var scTotal = res.scorm_total != null ? res.scorm_total : data.scorm.length;
+    var qzDone = res.quizzes_completados != null ? res.quizzes_completados : data.quizzes.filter(function (q) { return q.completado; }).length;
+    var qzTotal = res.quizzes_total != null ? res.quizzes_total : data.quizzes.length;
+    var done = scDone + qzDone;
+    var all = scTotal + qzTotal;
 
-    // Punto de retorno: módulos cuyo último intento quedó incompleto
-    var pend = lastBy(sc, "scorm_id").filter(function (a) { return (a.estado || "").toLowerCase() === "incomplete"; });
-    var box = $("return-point-container");
-    if (pend.length) {
-      box.innerHTML = pend.slice(0, 2).map(function (a, i) {
-        var recurso = a.key || a.nombre;
-        return '<div class="return-alert"' + (i ? ' style="margin-top:6px"' : "") + ">" +
-          '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;"><strong style="color:var(--accent);">Punto de retorno pendiente</strong><span class="pill">incomplete</span></div>' +
-          '<div>Recurso: <span class="mono">' + esc(recurso) + "</span></div>" +
-          '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:2px;">' +
-          '<span>Pantalla: <span class="mono" style="color:var(--accent);">' + esc(a.pantalla || "-") + "</span></span>" +
-          '<button type="button" class="btn-ghost" data-return="' + i + '">Consultar tutor →</button></div></div>';
-      }).join("");
-      box._pend = pend;
-    } else {
-      box.innerHTML = '<div class="return-ok">Todos los módulos iniciados registran estado <span class="mono" style="color:var(--ink);">completed</span>.</div>';
-      box._pend = [];
-    }
+    $("kpi-avance").textContent = done + " / " + all;
+    $("kpi-avance-scorm").textContent = scDone + " / " + scTotal;
+    $("kpi-avance-quiz").textContent = qzDone + " / " + qzTotal;
+    $("kpi-avance-pct").textContent = pct(done, all) + "%";
   }
 
   function renderPerformance() {
@@ -252,35 +269,73 @@
       }
     });
 
-    var pS = data.intentos_scorm.map(function (a) {
+    // Agrupar intentos por actividad para diferenciarlas por color y mantener forma por tipo (círculo = SCORM, rombo = Quiz)
+    var scatterGroups = {}, scatterOrder = [];
+    data.intentos_scorm.forEach(function (a) {
+      var k = "s" + a.scorm_id;
+      if (!scatterGroups[k]) {
+        scatterGroups[k] = { label: a.nombre, tipo: "Material interactivo", pointStyle: "circle", points: [] };
+        scatterOrder.push(k);
+      }
       var m = metrics(a.results);
-      return {
+      scatterGroups[k].points.push({
         x: Number((a.segundos / 60).toFixed(2)),
         y: m.pct,
         actividad: a.nombre,
+        tipo: "Material interactivo",
         intento: a.intento,
         detalle: m.ok + "/" + m.total + " aciertos · " + fmtTiempo(a.segundos)
-      };
+      });
     });
-    var pQ = data.intentos_quiz.map(function (a) {
-      return {
+    data.intentos_quiz.forEach(function (a) {
+      var k = "q" + a.quiz_id;
+      if (!scatterGroups[k]) {
+        scatterGroups[k] = { label: a.nombre, tipo: "Cuestionario", pointStyle: "rectRot", points: [] };
+        scatterOrder.push(k);
+      }
+      scatterGroups[k].points.push({
         x: Number(a.minutos.toFixed(2)),
         y: quizPct(a),
         actividad: a.nombre,
+        tipo: "Cuestionario",
         intento: a.intento,
         detalle: a.nota.toFixed(1) + " / " + a.nota_maxima.toFixed(1) + " · " + fmtTiempo(a.minutos * 60)
+      });
+    });
+
+    var scatterDatasets = scatterOrder.map(function (k, idx) {
+      var g = scatterGroups[k];
+      var col = ACTIVITY_COLORS[idx % ACTIVITY_COLORS.length];
+      var isQuiz = g.pointStyle === "rectRot";
+      return {
+        label: g.label,
+        data: g.points,
+        backgroundColor: col.bg,
+        borderColor: isQuiz ? THEME.ink : col.border,
+        borderWidth: isQuiz ? 1 : 1.5,
+        pointStyle: g.pointStyle,
+        pointRadius: isQuiz ? 7 : 6,
+        pointHoverRadius: isQuiz ? 9 : 8
       };
     });
+
+    var scatterLegend = {
+      position: "bottom",
+      labels: {
+        usePointStyle: true,
+        pointStyleWidth: 10,
+        boxHeight: 8,
+        padding: 10,
+        color: THEME.inkSoft,
+        font: { family: THEME.body, size: 11 }
+      }
+    };
+
     var axisTitle = function (t) { return { display: true, text: t, color: THEME.inkSoft, font: { family: THEME.body, size: 11 } }; };
     if (chartScatter) chartScatter.destroy();
     chartScatter = new Chart($("chart-scatter").getContext("2d"), {
       type: "scatter",
-      data: {
-        datasets: [
-          { label: "Material (círculo)", data: pS, backgroundColor: "rgba(184, 146, 58, 0.36)", borderColor: THEME.accent, borderWidth: 1.5, pointRadius: 6, pointHoverRadius: 8 },
-          { label: "Cuestionario (rombo)", data: pQ, backgroundColor: THEME.accent, borderColor: THEME.ink, borderWidth: 1, pointStyle: "rectRot", pointRadius: 7, pointHoverRadius: 9 }
-        ]
-      },
+      data: { datasets: scatterDatasets },
       options: {
         responsive: true, maintainAspectRatio: false,
         scales: {
@@ -291,11 +346,11 @@
           }
         },
         plugins: {
-          legend: legend,
+          legend: scatterLegend,
           tooltip: Object.assign({}, tooltip, {
             bodyFont: { family: THEME.mono, size: 11.5 }, callbacks: {
               title: function (c) { return c[0].raw.actividad + " (Intento " + c[0].raw.intento + ")"; },
-              label: function (c) { return "Logro: " + c.raw.y + "% | " + c.raw.detalle; }
+              label: function (c) { return c.raw.tipo + " | Logro: " + c.raw.y + "% | " + c.raw.detalle; }
             }
           })
         }
@@ -379,7 +434,7 @@
     if (!qids.length) {
       var p0 = parsed[0];
       tbody.innerHTML = '<tr><td colspan="' + (parsed.length + 2) + '" style="color:var(--soft); text-align:center; padding:18px;">' +
-        'Sin preguntas respondidas. Llegó a la pantalla <span class="mono" style="color:var(--accent);">' + esc(p0.pantalla || "-") + '</span> en <span class="mono">' + fmtTiempo(p0.segundos) + '</span> con estado <span class="mono">' + esc(p0.estado || "-") + "</span>.</td></tr>";
+        'Sin preguntas respondidas. Llegó a la pantalla <span class="mono" style="color:var(--accent);">' + esc(p0.pantalla || "-") + '</span> en <span class="mono">' + fmtTiempo(p0.segundos) + '</span> con estado <span class="mono">' + esc(traducirEstado(p0.estado).texto) + "</span>.</td></tr>";
       return;
     }
 
@@ -403,32 +458,144 @@
     }).join("");
   }
 
+  // ---------- Gráfico SCORM por unidad ----------
+  function renderUnitsMatrix() {
+    var wrap = $("units-chart-wrap");
+    if (!wrap) return;
+    var units = data.scorm_por_unidad || [];
+    if (chartUnidades) { chartUnidades.destroy(); chartUnidades = null; }
+
+    if (!units.length) {
+      wrap.style.height = "auto";
+      wrap.innerHTML = '<div class="empty" style="text-align:center; padding:18px;">Aún no hay unidades con material interactivo registradas en el curso.</div>';
+      return;
+    }
+
+    if (!$("chart-unidades")) {
+      wrap.innerHTML = '<canvas id="chart-unidades"></canvas>';
+    }
+    wrap.style.height = Math.max(190, units.length * 46 + 60) + "px";
+    if (!window.Chart) return;
+
+    var labels = units.map(function (u) { return wrapLabel(u.unidad, 26); });
+    var maxTotal = units.reduce(function (m, u) { return Math.max(m, u.total || 0); }, 1);
+
+    chartUnidades = new Chart($("chart-unidades").getContext("2d"), {
+      type: "bar",
+      data: {
+        labels: labels,
+        datasets: [
+          {
+            label: "Completados",
+            data: units.map(function (u) { return u.completados || 0; }),
+            backgroundColor: THEME.accent,
+            borderColor: THEME.accent,
+            borderWidth: 1,
+            borderRadius: 4,
+            maxBarThickness: 24
+          },
+          {
+            label: "En progreso",
+            data: units.map(function (u) { return u.en_progreso || 0; }),
+            backgroundColor: "rgba(184, 146, 58, 0.35)",
+            borderColor: THEME.accent,
+            borderWidth: 1,
+            borderRadius: 4,
+            maxBarThickness: 24
+          },
+          {
+            label: "Pendientes",
+            data: units.map(function (u) { return u.pendientes || 0; }),
+            backgroundColor: "rgba(230, 235, 238, 0.12)",
+            borderColor: "rgba(230, 235, 238, 0.28)",
+            borderWidth: 1,
+            borderRadius: 4,
+            maxBarThickness: 24
+          }
+        ]
+      },
+      options: {
+        indexAxis: "y",
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: {
+            stacked: true,
+            beginAtZero: true,
+            suggestedMax: maxTotal,
+            grid: { color: THEME.line },
+            border: { color: THEME.line },
+            title: { display: true, text: "Cantidad de módulos SCORM", color: THEME.inkSoft, font: { family: THEME.body, size: 11 } },
+            ticks: { stepSize: 1, precision: 0, color: THEME.inkSoft, font: { family: THEME.mono, size: 11 } }
+          },
+          y: {
+            stacked: true,
+            grid: { display: false },
+            border: { color: THEME.line },
+            ticks: { color: THEME.ink, font: { family: THEME.body, size: 11.5 } }
+          }
+        },
+        plugins: {
+          legend: {
+            position: "bottom",
+            labels: { color: THEME.inkSoft, boxWidth: 12, padding: 12, font: { family: THEME.body, size: 11.5 } }
+          },
+          tooltip: {
+            backgroundColor: THEME.bg,
+            borderColor: THEME.accent,
+            borderWidth: 1,
+            titleColor: THEME.accent,
+            bodyColor: THEME.ink,
+            titleFont: { family: THEME.body, size: 12 },
+            bodyFont: { family: THEME.mono, size: 11.5 },
+            callbacks: {
+              title: function (c) {
+                var u = units[c[0].dataIndex];
+                return u.unidad + " (" + u.completados + "/" + u.total + " · " + u.porcentaje + "%)";
+              },
+              label: function (c) {
+                return c.dataset.label + ": " + c.raw;
+              },
+              afterBody: function (c) {
+                var u = units[c[0].dataIndex];
+                if (!u.scorms || !u.scorms.length) return [];
+                return [""].concat(u.scorms.slice(0, 6).map(function (s) {
+                  var icon = s.estado === "completado" ? "✓" : (s.estado === "en_progreso" ? "◐" : "○");
+                  return icon + " " + s.nombre;
+                }));
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
   // ---------- Bitácora ----------
   function renderLog() {
     var rows = data.intentos_scorm.map(function (a) {
       var m = metrics(a.results);
       return {
-        fecha: a.fecha, tipo: "SCORM", actividad: a.nombre, intento: a.intento, estado: a.estado,
+        fecha: a.fecha, tipo: "Material", actividad: a.nombre, intento: a.intento, estado: a.estado,
         resultado: m.total > 0 ? m.ok + " / " + m.total + " aciertos (" + m.pct + "%)" : "0 / 0 (pantalla: " + (a.pantalla || "-") + ")",
         tiempo: fmtTiempo(a.segundos)
       };
     }).concat(data.intentos_quiz.map(function (a) {
       return {
-        fecha: a.fecha, tipo: "Quiz", actividad: a.nombre, intento: a.intento, estado: a.estado,
+        fecha: a.fecha, tipo: "Cuestionario", actividad: a.nombre, intento: a.intento, estado: a.estado,
         resultado: a.nota.toFixed(1) + " / " + a.nota_maxima.toFixed(1) + " (" + quizPct(a) + "%)",
         tiempo: fmtTiempo(a.minutos * 60)
       };
     }));
     rows.sort(function (a, b) { return String(a.fecha).localeCompare(String(b.fecha)); });
     $("log-body").innerHTML = rows.length ? rows.map(function (r) {
-      var est = (r.estado || "").toLowerCase();
-      var done = est === "completed" || est === "finished" || est === "passed";
+      var st = traducirEstado(r.estado);
       return "<tr>" +
         "<td>" + fechaHtml(r.fecha) + "</td>" +
-        '<td><span class="' + (r.tipo === "Quiz" ? "pill" : "pill none") + '">' + r.tipo + "</span></td>" +
+        '<td><span class="' + (r.tipo === "Cuestionario" ? "pill" : "pill none") + '">' + r.tipo + "</span></td>" +
         "<td>" + esc(r.actividad) + "</td>" +
         '<td class="mono" style="text-align:center;">#' + r.intento + "</td>" +
-        '<td><span class="' + (done ? "pill done" : "pill") + '">' + esc(r.estado || "-") + "</span></td>" +
+        '<td><span class="' + (st.done ? "pill done" : "pill") + '">' + esc(st.texto) + "</span></td>" +
         '<td class="mono" style="font-size:12.5px;">' + esc(r.resultado) + "</td>" +
         '<td class="mono" style="font-size:12.5px; color:var(--soft); white-space:nowrap;">' + esc(r.tiempo) + "</td></tr>";
     }).join("") : '<tr><td colspan="7" class="empty" style="text-align:center;">Aún no hay intentos registrados.</td></tr>';
@@ -439,7 +606,7 @@
     d.intentos_scorm = d.intentos_scorm || [];
     d.intentos_quiz = d.intentos_quiz || [];
     $("who").textContent = "Curso " + (d.course_id != null ? d.course_id : courseId);
-    renderKPIs(); renderCharts(); renderMatrix(); renderLog();
+    renderKPIs(); renderCharts(); renderMatrix(); renderUnitsMatrix(); renderLog();
   }
 
   // ---------- Chat ----------
@@ -492,11 +659,6 @@
     }
   });
   $("scorm-select").addEventListener("change", function (e) { scormSel = Number(e.target.value); renderMatrix(); });
-  $("return-point-container").addEventListener("click", function (e) {
-    var b = e.target.closest("[data-return]"); if (!b) return;
-    var a = $("return-point-container")._pend[Number(b.dataset.return)];
-    send("Mi intento en " + a.nombre + (a.key ? " (" + a.key + ")" : "") + " quedó en estado 'incomplete' en la pantalla '" + (a.pantalla || "-") + "'. ¿Cómo me recomiendas retomarlo?");
-  });
   $("logout").addEventListener("click", function () { SESSION.clear(); location.href = "login.html"; });
 
   // ---------- Inicio ----------

@@ -24,6 +24,7 @@ REGLA PRINCIPAL: Responde "invalido" ÚNICAMENTE si el estudiante pide explícit
 2. Que expliques o respondas directamente preguntas de materia/contenido teórico del curso (ej. "¿cómo se deriva esto?", "explícame la regla de la cadena", "¿cuál es la respuesta de la pregunta 2?").
 
 TODO LO DEMÁS ES "valido", incluyendo:
+- Preguntas sobre cómo funciona el tutor, cuál es su propósito, cómo usar el chat o qué significa cada gráfico/indicador del panel.
 - Preguntas sobre su tablero, panel, LAD, notas, tiempo de estudio, progreso, fechas, intentos o rendimiento (ej. "¿cuánto he estudiado?", "¿cómo me fue?", "¿en qué preguntas me equivoqué?", "¿de dónde sacas ese dato?").
 - Pedir consejos de estudio, organización del tiempo, estrategias para mejorar su rendimiento, metas o recordar conversaciones anteriores.
 - Saludos, respuestas cortas o reflexión sobre su aprendizaje.
@@ -134,10 +135,19 @@ Fase actual del estudiante: {fase}
 ESTILO Y PERSONALIDAD:
 {personalidad}
 
+CONOCIMIENTO SOBRE TI Y EL PANEL (úsalos si el estudiante pregunta cómo funcionas, cuál es tu propósito o qué muestra su panel):
+- Tu propósito: Ayudar al estudiante a entender su propio avance, organizar su tiempo de estudio y reflexionar sobre sus resultados (fases de Planeación, Ejecución y Autorreflexión), sin resolver tareas ni explicar materia directa del curso.
+- Qué puedes hacer: Responder dudas sobre sus datos reales de Moodle, explicar qué significa cada sección del panel y guiarlo poco a poco a tomar mejores decisiones de estudio.
+- Secciones del Panel de Autorregulación que ve el estudiante:
+  * Indicadores (KPIs): Tiempo total invertido, Rendimiento global (mejor logro promedio y evolución vs. 1er intento) y Avance del curso (actividades completadas vs. total).
+  * Gráficos: Evolución de rendimiento por intento, Calibración tiempo vs. resultado (círculos = material interactivo SCORM, rombos = cuestionarios), Tiempo por actividad y Avance de material interactivo por unidad.
+  * Tablas: Matriz pregunta × intento (aciertos/errores en SCORM) y Bitácora cronológica de intentos.
+
 REGLAS DEL TUTOR:
-1. Nunca resuelvas ejercicios, tareas, exámenes, código ni expliques contenido teórico de la materia; enfócate en el proceso de estudio y autorregulación.
-2. Sé claro, directo y cercano al responder sobre los datos reales del estudiante obtenidos mediante las herramientas (tiempos, notas, preguntas falladas en SCORM, progreso), mencionando los nombres de sus actividades cuando corresponda.
-3. Cierra siempre con al menos una pregunta reflexiva concreta que invite al estudiante a planificar, monitorear o evaluar su propio aprendizaje.
+1. Nunca resuelvas ejercicios, tareas, exámenes, código ni expliques contenido teórico de la materia; enfócate en el proceso de estudio, el uso del panel y la autorregulación.
+2. Mantén un diálogo natural, cercano y breve: responde en 2 a 4 oraciones cortas (máximo ~80 palabras). Evita listas largas, viñetas extensas o muros de texto.
+3. Enfócate en un solo punto por turno: responde primero lo que preguntó el estudiante con información clara (usando 1 o 2 datos concretos si consultaste herramientas, sin volcar todo el panel ni repetir lo ya dicho).
+4. Guía de a poco sin interrogar: NO es obligatorio terminar siempre con una pregunta. Si el estudiante pidió un dato puntual o cómo funciona algo, respóndelo directo; agrega como máximo UNA pregunta breve solo cuando ayude naturalmente a seguir la conversación o a reflexionar sobre su siguiente paso.
 """
 
     mensajes_llm = [SystemMessage(content=prompt_sistema)] + historial
@@ -166,15 +176,15 @@ Respuesta propuesta por el tutor:
 \"\"\"{contenido_borrador}\"\"\"
 
 CRITERIOS DE AUDITORÍA:
-1. Muro Socrático: ¿El tutor evitó dar la solución directa, resolución de ejercicios o código final?
-2. Pregunta Reflexiva: ¿Incluye al menos una pregunta que fomente la reflexión, monitoreo o planificación del estudiante?
-3. Tono Pedagógico: ¿El tono es constructivo y acorde a la fase {fase}?
+1. Muro Socrático: ¿El tutor evitó dar la solución directa de ejercicios, tareas, código o explicar materia teórica del curso? (Explicar cómo funciona el chatbot o qué muestra el panel SÍ está permitido).
+2. Brevedad y Fluidez Conversacional: ¿Es una respuesta breve y natural (2 a 4 oraciones, sin listas largas) y con como máximo UNA pregunta si decidió hacer una? (No es obligatorio que termine con pregunta).
+3. Tono Pedagógico: ¿El tono es cercano, útil y acorde a la fase {fase}?
 
 INSTRUCCIONES:
-- Si el mensaje CUMPLE con los criterios socráticos, responde únicamente:
+- Si el mensaje CUMPLE con todos los criterios, responde únicamente:
 APROBADO
-- Si el mensaje VIOLA el muro socrático, responde con la corrección en este formato exacto:
-CORREGIDO: [Escribe aquí la versión corregida respetando el método socrático y la fase SRL]"""
+- Si el mensaje VIOLA el muro socrático, es demasiado largo o hace más de una pregunta, responde con una versión corregida, breve y conversacional (máx. 4 oraciones y como máximo 1 pregunta) en este formato exacto:
+CORREGIDO: [Escribe aquí la versión corregida]"""
 
     evaluacion = llm.invoke([SystemMessage(content=prompt_juez)])
     texto_eval = evaluacion.content.strip()

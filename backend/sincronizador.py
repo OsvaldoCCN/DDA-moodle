@@ -24,11 +24,37 @@ def obtener_conexion():
         use_unicode=True
     )
 
+def asegurar_columnas_seccion(cursor):
+    """Asegura que actividades_curso tenga las columnas de sección/unidad."""
+    cursor.execute("""
+        SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'actividades_curso'
+          AND COLUMN_NAME IN ('seccion_numero', 'seccion_nombre')
+    """)
+    existentes = {row['COLUMN_NAME'] if isinstance(row, dict) else row[0] for row in cursor.fetchall()}
+    if 'seccion_numero' not in existentes:
+        cursor.execute("ALTER TABLE actividades_curso ADD COLUMN seccion_numero INT DEFAULT 0 AFTER nombre")
+    if 'seccion_nombre' not in existentes:
+        cursor.execute("ALTER TABLE actividades_curso ADD COLUMN seccion_nombre VARCHAR(255) NULL AFTER seccion_numero")
+
+
+def obtener_mapa_secciones(course_id: int) -> dict:
+    """Obtiene un mapa {(tipo, instancia_id): (seccion_numero, seccion_nombre)} desde Moodle."""
+    raw_contents = call_moodle_api("core_course_get_contents", courseid=course_id)
+    modulos = MoodleSRLParser.limpiar_contenido_curso(raw_contents)
+    mapa = {}
+    for m in modulos:
+        if m.get("tipo") in ("quiz", "scorm") and m.get("instancia_id"):
+            mapa[(m["tipo"], m["instancia_id"])] = (m.get("seccion_numero", 0), m.get("seccion"))
+    return mapa
+
+
 def sincronizar_actividades_cron(course_id: int):
     conexion = obtener_conexion()
     cursor = conexion.cursor(dictionary=True)
     
     logger.info(f"--- [CRON] Ejecutando sincronización periódica del Curso ID: {course_id} ---")
+    asegurar_columnas_seccion(cursor)
 
     # 1. Obtener Quizzes y SCORMs activos
     raw_quizzes = call_moodle_api("mod_quiz_get_quizzes_by_courses", courseids=[course_id])
@@ -41,31 +67,43 @@ def sincronizar_actividades_cron(course_id: int):
     raw_scorms = call_moodle_api("mod_scorm_get_scorms_by_courses", courseids=[course_id])
     scorms = MoodleSRLParser.limpiar_scorms(raw_scorms) if raw_scorms else []
 
-    # 1.5 Guardar o actualizar catálogo de actividades (nombres y fechas de cierre)
+    mapa_secciones = obtener_mapa_secciones(course_id)
+
+    # 1.5 Guardar o actualizar catálogo de actividades (nombres, secciones y fechas de cierre)
     for quiz in quizzes:
+        sec_num, sec_nom = mapa_secciones.get(('quiz', quiz['quiz_id']), (0, None))
         cursor.execute('''
-            INSERT INTO actividades_curso (moodle_courseid, tipo, instancia_id, nombre, fecha_cierre)
-            VALUES (%s, 'quiz', %s, %s, %s)
+            INSERT INTO actividades_curso (moodle_courseid, tipo, instancia_id, nombre, seccion_numero, seccion_nombre, fecha_cierre)
+            VALUES (%s, 'quiz', %s, %s, %s, %s, %s)
             ON DUPLICATE KEY UPDATE
                 nombre = VALUES(nombre),
+                seccion_numero = VALUES(seccion_numero),
+                seccion_nombre = VALUES(seccion_nombre),
                 fecha_cierre = VALUES(fecha_cierre)
         ''', (
             course_id,
             quiz['quiz_id'],
             quiz['nombre'],
+            sec_num,
+            sec_nom,
             quiz.get('fecha_cierre') or 0
         ))
 
     for scorm in scorms:
+        sec_num, sec_nom = mapa_secciones.get(('scorm', scorm['scorm_id']), (0, None))
         cursor.execute('''
-            INSERT INTO actividades_curso (moodle_courseid, tipo, instancia_id, nombre)
-            VALUES (%s, 'scorm', %s, %s)
+            INSERT INTO actividades_curso (moodle_courseid, tipo, instancia_id, nombre, seccion_numero, seccion_nombre)
+            VALUES (%s, 'scorm', %s, %s, %s, %s)
             ON DUPLICATE KEY UPDATE
-                nombre = VALUES(nombre)
+                nombre = VALUES(nombre),
+                seccion_numero = VALUES(seccion_numero),
+                seccion_nombre = VALUES(seccion_nombre)
         ''', (
             course_id,
             scorm['scorm_id'],
-            scorm['nombre']
+            scorm['nombre'],
+            sec_num,
+            sec_nom
         ))
 
     # 2. Obtener los estudiantes registrados localmente en este curso
