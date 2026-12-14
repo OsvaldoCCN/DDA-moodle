@@ -274,8 +274,31 @@ def lad(estudiante_id: int, course_id: int = Query(..., description="ID del curs
     else:
         riesgo = "bajo"
 
-    # Avance de SCORMs agrupado por unidad/sección del curso
-    unidades_map: Dict[tuple, Dict[str, Any]] = {}
+    # Avance de SCORMs agrupado por unidad/sección del curso (incluye todas las secciones)
+    unidades_map: Dict[int, Dict[str, Any]] = {}
+    try:
+        secciones_rows = _consulta(
+            """SELECT seccion_numero, nombre
+               FROM secciones_curso
+               WHERE moodle_courseid = %s
+               ORDER BY seccion_numero""",
+            (course_id,),
+        )
+    except Exception:
+        secciones_rows = []
+
+    for sec in secciones_rows:
+        snum = int(sec["seccion_numero"] or 0)
+        unidades_map[snum] = {
+            "seccion_numero": snum,
+            "unidad": sec["nombre"] or (f"Unidad {snum}" if snum else "General"),
+            "total": 0,
+            "completados": 0,
+            "en_progreso": 0,
+            "pendientes": 0,
+            "scorms": [],
+        }
+
     ids_en_catalogo = set()
     fuente_scorms = list(catalogo_scorm)
     for c in fuente_scorms:
@@ -286,16 +309,15 @@ def lad(estudiante_id: int, course_id: int = Query(..., description="ID del curs
                 "scorm_id": s["scorm_id"],
                 "nombre": s["nombre"],
                 "seccion_numero": 0,
-                "seccion_nombre": "Sin unidad",
+                "seccion_nombre": "General",
             })
 
     for item in fuente_scorms:
         sid = item["scorm_id"]
         sec_num = int(item.get("seccion_numero") or 0)
         sec_nom = item.get("seccion_nombre") or (f"Unidad {sec_num}" if sec_num else "General")
-        clave = (sec_num, sec_nom)
         u = unidades_map.setdefault(
-            clave,
+            sec_num,
             {
                 "seccion_numero": sec_num,
                 "unidad": sec_nom,
@@ -324,10 +346,12 @@ def lad(estudiante_id: int, course_id: int = Query(..., description="ID del curs
         })
 
     scorm_por_unidad = []
-    for clave in sorted(unidades_map.keys(), key=lambda k: (k[0], k[1])):
-        u = unidades_map[clave]
+    for sec_num in sorted(unidades_map.keys()):
+        u = unidades_map[sec_num]
+        if u["total"] <= 0:
+            continue
         u["scorms"].sort(key=lambda x: x["scorm_id"])
-        u["porcentaje"] = round(u["completados"] / u["total"] * 100) if u["total"] else 0
+        u["porcentaje"] = round(u["completados"] / u["total"] * 100)
         scorm_por_unidad.append(u)
 
     tiempo_scorm_min = sum(s["minutos"] for s in scorm_lista)

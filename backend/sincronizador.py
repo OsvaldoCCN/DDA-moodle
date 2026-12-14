@@ -25,7 +25,18 @@ def obtener_conexion():
     )
 
 def asegurar_columnas_seccion(cursor):
-    """Asegura que actividades_curso tenga las columnas de sección/unidad."""
+    """Asegura la tabla secciones_curso y las columnas de sección/unidad en actividades_curso."""
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS secciones_curso (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            moodle_courseid INT NOT NULL,
+            seccion_numero INT NOT NULL,
+            nombre VARCHAR(255) NOT NULL,
+            visible TINYINT(1) DEFAULT 1,
+            actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_seccion (moodle_courseid, seccion_numero)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """)
     cursor.execute("""
         SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'actividades_curso'
@@ -38,14 +49,37 @@ def asegurar_columnas_seccion(cursor):
         cursor.execute("ALTER TABLE actividades_curso ADD COLUMN seccion_nombre VARCHAR(255) NULL AFTER seccion_numero")
 
 
-def obtener_mapa_secciones(course_id: int) -> dict:
-    """Obtiene un mapa {(tipo, instancia_id): (seccion_numero, seccion_nombre)} desde Moodle."""
+def sincronizar_secciones_y_mapa(cursor, course_id: int) -> dict:
+    """Guarda todas las secciones de Moodle en secciones_curso y devuelve el mapa de actividades."""
     raw_contents = call_moodle_api("core_course_get_contents", courseid=course_id)
-    modulos = MoodleSRLParser.limpiar_contenido_curso(raw_contents)
+    if not raw_contents or not isinstance(raw_contents, list):
+        logger.warning(
+            "CRON: No se pudieron obtener secciones desde Moodle (core_course_get_contents)."
+        )
+        return {}
+
     mapa = {}
-    for m in modulos:
-        if m.get("tipo") in ("quiz", "scorm") and m.get("instancia_id"):
-            mapa[(m["tipo"], m["instancia_id"])] = (m.get("seccion_numero", 0), m.get("seccion"))
+    for sec in raw_contents:
+        sec_num = sec.get("section", 0)
+        sec_nom = sec.get("name") or f"Unidad {sec_num}"
+        sec_vis = 1 if sec.get("visible", 1) else 0
+        cursor.execute('''
+            INSERT INTO secciones_curso (moodle_courseid, seccion_numero, nombre, visible)
+            VALUES (%s, %s, %s, %s)
+            ON DUPLICATE KEY UPDATE
+                nombre = VALUES(nombre),
+                visible = VALUES(visible)
+        ''', (course_id, sec_num, sec_nom, sec_vis))
+
+        for mod in sec.get("modules", []):
+            tipo = mod.get("modname")
+            if tipo in ("quiz", "scorm"):
+                val = (sec_num, sec_nom)
+                if mod.get("instance"):
+                    mapa[(tipo, int(mod["instance"]))] = val
+                if mod.get("id"):
+                    mapa[("cmid", int(mod["id"]))] = val
+
     return mapa
 
 
@@ -67,11 +101,15 @@ def sincronizar_actividades_cron(course_id: int):
     raw_scorms = call_moodle_api("mod_scorm_get_scorms_by_courses", courseids=[course_id])
     scorms = MoodleSRLParser.limpiar_scorms(raw_scorms) if raw_scorms else []
 
-    mapa_secciones = obtener_mapa_secciones(course_id)
+    mapa_secciones = sincronizar_secciones_y_mapa(cursor, course_id)
 
     # 1.5 Guardar o actualizar catálogo de actividades (nombres, secciones y fechas de cierre)
     for quiz in quizzes:
-        sec_num, sec_nom = mapa_secciones.get(('quiz', quiz['quiz_id']), (0, None))
+        sec_num, sec_nom = (
+            mapa_secciones.get(('quiz', int(quiz['quiz_id'])))
+            or (mapa_secciones.get(('cmid', int(quiz['cmid']))) if quiz.get('cmid') else None)
+            or (0, None)
+        )
         cursor.execute('''
             INSERT INTO actividades_curso (moodle_courseid, tipo, instancia_id, nombre, seccion_numero, seccion_nombre, fecha_cierre)
             VALUES (%s, 'quiz', %s, %s, %s, %s, %s)
@@ -90,7 +128,11 @@ def sincronizar_actividades_cron(course_id: int):
         ))
 
     for scorm in scorms:
-        sec_num, sec_nom = mapa_secciones.get(('scorm', scorm['scorm_id']), (0, None))
+        sec_num, sec_nom = (
+            mapa_secciones.get(('scorm', int(scorm['scorm_id'])))
+            or (mapa_secciones.get(('cmid', int(scorm['cmid']))) if scorm.get('cmid') else None)
+            or (0, None)
+        )
         cursor.execute('''
             INSERT INTO actividades_curso (moodle_courseid, tipo, instancia_id, nombre, seccion_numero, seccion_nombre)
             VALUES (%s, 'scorm', %s, %s, %s, %s)

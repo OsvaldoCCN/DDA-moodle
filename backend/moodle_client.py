@@ -6,7 +6,6 @@ logger = logging.getLogger(__name__)
 
 def call_moodle_api(wsfunction, **kwargs):
     token = os.getenv("MOODLE_TOKEN")
-    print(f"Token en uso: {token}")
     url_base = os.getenv("MOODLE_URL")
     
     if not token or not url_base:

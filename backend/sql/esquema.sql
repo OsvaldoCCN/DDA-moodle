@@ -13,6 +13,17 @@ CREATE TABLE IF NOT EXISTS cursos (
     fecha_registro DATETIME DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Tabla para secciones/unidades del curso
+CREATE TABLE IF NOT EXISTS secciones_curso (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    moodle_courseid INT NOT NULL,
+    seccion_numero INT NOT NULL,
+    nombre VARCHAR(255) NOT NULL,
+    visible TINYINT(1) DEFAULT 1,
+    actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_seccion (moodle_courseid, seccion_numero)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Tabla para actividades del curso
 CREATE TABLE IF NOT EXISTS actividades_curso (
     id INT AUTO_INCREMENT PRIMARY KEY,

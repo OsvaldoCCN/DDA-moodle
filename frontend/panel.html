@@ -11,7 +11,7 @@
     href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <link rel="stylesheet" href="css/base.css">
-  <link rel="stylesheet" href="css/panel.css?v=2">
+  <link rel="stylesheet" href="css/panel.css?v=4">
 </head>
 
 <body>
@@ -46,21 +46,6 @@
 
         <article class="kpi">
           <div class="kpi-head">
-            <span class="label">Rendimiento global</span>
-          </div>
-          <div>
-            <b class="big" id="kpi-perf-avg">—</b>
-            <div><small id="kpi-perf-sub">mejor logro promedio por actividad</small></div>
-          </div>
-          <div class="kpi-breakdown">
-            <div><span>Material interactivo</span><span class="val" id="kpi-perf-scorm">—</span></div>
-            <div><span>Cuestionarios</span><span class="val" id="kpi-perf-quiz">—</span></div>
-            <div><span>Evolución vs. 1er intento</span><span class="val" id="kpi-perf-delta">—</span></div>
-          </div>
-        </article>
-
-        <article class="kpi">
-          <div class="kpi-head">
             <span class="label">Avance del curso</span>
           </div>
           <div>
@@ -75,8 +60,8 @@
         </article>
       </section>
 
-      <!-- Fila 1: dos gráficos lado a lado -->
-      <section class="charts-grid" aria-label="Evolución y calibración">
+      <!-- Fila 1: Evolución y Tiempo por actividad -->
+      <section class="charts-grid" aria-label="Evolución y tiempo por actividad">
         <article class="panel">
           <div class="panel-head">
             <div>
@@ -90,21 +75,20 @@
         <article class="panel">
           <div class="panel-head">
             <div>
-              <h3>Calibración tiempo vs. resultado</h3>
-              <div class="legend">Minutos invertidos (eje X) vs. logro % (eje Y) · Círculo: material interactivo · Rombo: cuestionario</div>
+              <h3>Tiempo por actividad</h3>
+              <div class="legend">Tiempo acumulado. Relleno: material interactivo · Contorno: cuestionario</div>
             </div>
           </div>
-          <div class="canvas-wrap"><canvas id="chart-scatter"></canvas></div>
+          <div class="canvas-wrap"><canvas id="chart-tiempo"></canvas></div>
         </article>
       </section>
 
-      <!-- Fila 2: matriz de preguntas junto al tiempo por actividad -->
-      <section class="charts-grid" aria-label="Matriz de preguntas y tiempo por actividad">
+      <!-- Fila 2: Matriz de preguntas y Avance SCORM por unidad -->
+      <section class="charts-grid" aria-label="Matriz de preguntas y avance por unidad">
         <article class="panel">
           <div class="panel-head">
             <div>
-              <h3>Matriz pregunta × intento (<span style="color: var(--accent);">✓</span> / <span
-                  style="color: var(--soft);">✗</span>)</h3>
+              <h3>Matriz pregunta × intento</h3>
               <div class="legend">Respuestas por intento en el material interactivo</div>
             </div>
             <div style="display:flex; align-items:center; gap:8px;">
@@ -123,23 +107,17 @@
         <article class="panel">
           <div class="panel-head">
             <div>
-              <h3>Tiempo por actividad</h3>
-              <div class="legend">Tiempo acumulado. Relleno: material interactivo · Contorno: cuestionario</div>
+              <h3>Avance de material interactivo por unidad</h3>
+              <div class="legend">Cada círculo representa un módulo SCORM en su sección del curso</div>
+            </div>
+            <div class="unit-legend">
+              <span><i class="scorm-dot done"></i> Completado</span>
+              <span><i class="scorm-dot progress"></i> En progreso</span>
+              <span><i class="scorm-dot pending"></i> Pendiente</span>
             </div>
           </div>
-          <div class="canvas-wrap"><canvas id="chart-tiempo"></canvas></div>
+          <div id="units-dots" class="units-dots-list"></div>
         </article>
-      </section>
-
-      <!-- Avance SCORM por unidad -->
-      <section class="panel" aria-label="Avance de material interactivo por unidad">
-        <div class="panel-head">
-          <div>
-            <h3>Avance de material interactivo por unidad</h3>
-            <div class="legend">Módulos SCORM completados respecto al total de cada sección del curso</div>
-          </div>
-        </div>
-        <div class="canvas-wrap" id="units-chart-wrap"><canvas id="chart-unidades"></canvas></div>
       </section>
 
       <!-- Bitácora -->
@@ -187,7 +165,7 @@
   <script src="js/config.js"></script>
   <script src="js/api.js?v=2"></script>
   <script src="js/session.js"></script>
-  <script src="js/panel.js?v=5"></script>
+  <script src="js/panel.js?v=9"></script>
 </body>
 
 </html>

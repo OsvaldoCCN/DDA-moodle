@@ -1,0 +1,117 @@
+/* OEV · SCORM de Matemáticas · estilo simplificado aprobado.
+   Turquesa para interfaz; naranjo SOLO para observaciones. */
+:root {--turquoise:#0097a6;--dark:#153743;--text:#254350;--muted:#607985;--orange:#dd5829;--bg:#f5f8fa;--border:#dee7eb}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.72 Arial,"Segoe UI",sans-serif}
+button{font-family:inherit}
+.learning-layout{min-height:100vh;display:grid;grid-template-columns:258px minmax(0,1fr)}
+.course-sidebar{height:100vh;position:sticky;top:0;overflow-y:auto;background:white;border-right:1px solid #e4ebee;padding:28px 14px 22px;z-index:10;scrollbar-width:thin;scrollbar-color:#ceddde transparent}
+.sidebar-heading{padding:0 12px 23px;border-bottom:1px solid #e5ebef;margin-bottom:15px}
+.sidebar-heading h2{color:#143743;font-size:18px;line-height:1.35;margin:0;font-weight:750;letter-spacing:-.4px}
+.section-nav{display:flex;flex-direction:column;gap:3px}
+.section-group{border-radius:10px}
+.section-link{display:grid;grid-template-columns:27px minmax(0,1fr);align-items:start;gap:8px;width:100%;background:transparent;border:0;text-align:left;padding:12px 9px;border-radius:9px;font-weight:500;font-size:12.5px;color:#496473;line-height:1.4;cursor:pointer}
+.section-link.active{background:#e5f3f3;color:#007f8b;font-weight:700}
+.section-link:hover:not(.active),.substep:hover{background:#f3f8f8}
+.section-number{font-size:10px;font-weight:750;color:#90a4ae;margin-top:3px}
+.section-link.active .section-number{color:#008d9a}
+.section-name{overflow-wrap:anywhere}
+.section-subnav{margin:0 5px 9px 25px;border-left:2px solid #dbe9e9;display:flex;flex-direction:column;padding:3px 0 3px 9px;gap:1px}
+.substep{font-size:11.5px;font-weight:500;color:#56717e;text-align:left;border:0;background:transparent;border-radius:6px;padding:8px 10px;cursor:pointer}
+.substep.chosen{color:#008797;font-weight:750;background:#f0f8f8}
+.course-workspace{min-width:0;display:flex;flex-direction:column}
+.mobile-bar{display:none}
+.learning-main{min-width:0;width:100%;padding:40px 36px 44px;outline:none}
+.learning-shell{max-width:940px;margin:auto}
+.lesson-panel{background:white;border:1px solid #eef2f3;box-shadow:0 12px 32px rgba(19,54,65,.055);border-radius:18px;padding:42px 48px;min-height:440px;overflow:hidden}
+.lesson-panel>h1,.closing-content>h1{line-height:1.18;font-size:30px;font-weight:750;letter-spacing:-.8px;margin:0 0 24px;color:#143e49}
+.lesson-panel p,.lesson-panel li{line-height:1.72}
+.lesson-panel p{font-size:15px}
+.lesson-panel h2{font-size:21px;color:#174450;line-height:1.35}
+.lesson-panel h3{font-size:18px;line-height:1.4;color:#174450}
+.lesson-intro{padding:0}
+.intro-hero{padding:48px 56px;background:linear-gradient(115deg,#064550,#007f88);color:white}
+.intro-hero h1{color:white;font-size:40px;line-height:1.13;max-width:730px;letter-spacing:-1.2px;margin:0 0 17px}
+.intro-hero p{max-width:660px;color:#d8eff1;font-size:16px;margin:0;line-height:1.6}
+.intro-content{padding:28px 48px 36px}
+.intro-content>p:first-child{margin-top:0}
+.definition{background:#f3fafa;border:0;border-left:4px solid var(--turquoise);padding:17px 20px;border-radius:6px;margin:18px 0}
+/* El único acento naranjo es la observación */
+.observation{background:#fff8f0;border:0;border-left:4px solid var(--orange);border-radius:9px;padding:16px 20px;margin:16px 0}
+.callout{background:#f7fafb;border:1px solid #deedf0;border-radius:9px;padding:16px 20px;margin:16px 0}
+.intro-content .callout{border:0;border-left:3px solid var(--turquoise);background:#f2f8f9;border-radius:8px;padding:16px 22px}
+.math{text-align:center;overflow-x:auto;overflow-y:hidden;max-width:100%;padding:9px 2px}
+.math .katex-display{margin:.4em 0}
+.example{border:0;background:transparent;padding:0;margin:0;border-radius:0}
+.example>h2{font-size:17px;font-weight:750;color:#007f8d;margin:0 0 12px}
+.step-list{display:grid;gap:12px}
+.step{background:#f8fbfc;border:1px solid #e3ecef;border-radius:10px;padding:17px 19px}
+.step>p:first-child{margin-top:0}
+.result-box{background:#ebf7f4;border:1px solid #b5e2d7;border-radius:8px;color:#134b47;padding:16px 18px;margin-top:18px}
+.check{margin:0;padding:0;border:0;background:transparent}
+.practice-question-title{color:#1a3d48;font-size:17px;line-height:1.6;margin-bottom:15px}
+.practice-choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.practice-option{min-height:65px;display:grid;grid-template-columns:30px minmax(0,1fr) 24px;align-items:center;gap:8px;border:1px solid #dae5e9;border-radius:9px;padding:13px 14px;background:white;cursor:pointer}
+.practice-option:hover{border-color:#8ac6ce}
+.practice-option:focus-within{outline:2px solid #57b8c3;outline-offset:2px}
+.practice-option input{position:absolute;opacity:0;pointer-events:none}
+.practice-letter{display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#edf4f5;color:#426572;font-size:13px;font-weight:700}
+.practice-option.is-correct{border-color:#79c9ae;background:#f0faf5}
+.practice-option.is-wrong{border-color:#e8a69b;background:#fff5f2}
+.practice-status{text-align:center;font-weight:700;font-size:20px}
+.practice-option.is-correct .practice-status{color:#18864b}
+.practice-option.is-wrong .practice-status{color:#bd3b3b}
+.practice-try,.practice-explanation{margin-top:14px;padding:14px 16px;border-radius:9px;line-height:1.7}
+.practice-try{background:#fff4f4;border:1px solid #e9b6b6;color:#8b3434}
+.practice-explanation{background:#f2f9fc;border:1px solid #b9dee9}
+.practice-explanation>strong{display:block;margin-bottom:5px;color:#175c74}
+[hidden]{display:none!important}
+.learning-footer{padding:22px 0 0;display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+.footer-progress{max-width:320px;width:42%;flex-shrink:1}
+.footer-progress-label{display:flex;justify-content:space-between;gap:16px;font-size:12px;color:#8ca0ab;margin-bottom:9px}
+.footer-progress-label strong{color:#45636f;font-weight:700}
+.progress{height:6px;background:#e0e9eb;border-radius:50px;overflow:hidden}
+.progress>div{background:var(--turquoise);height:100%;width:0;transition:width .2s ease}
+.footer-actions{display:flex;gap:10px;align-items:center}
+.nav-button{border:0;border-radius:9px;min-width:112px;padding:13px 19px;font-size:14px;font-weight:700;white-space:nowrap;cursor:pointer}
+.nav-button.primary{background:var(--turquoise);color:white}
+.nav-button.primary:hover:not(:disabled){background:#007f8c}
+.nav-button.secondary{background:white;color:#49616b;border:1px solid #e2e9eb}
+.nav-button.secondary:hover:not(:disabled){background:#eff6f7}
+.nav-button:disabled{opacity:.45;cursor:default}
+.feedback{margin:18px 0 0;padding:15px 18px;border-radius:10px}
+.feedback.ok{background:#e6f6ee;border-left:4px solid #47ab7a}
+.feedback.error{background:#fff4f4;border-left:4px solid #d05a5a}
+@media(max-width:1000px){.learning-layout{grid-template-columns:220px minmax(0,1fr)}.learning-main{padding:28px 22px}.lesson-panel{padding:32px}.lesson-intro{padding:0}.intro-hero{padding:36px}.intro-content{padding:26px 32px}}
+@media(max-width:720px){
+ .learning-layout{display:block;min-height:100vh}
+ .course-sidebar{display:none;position:fixed;top:58px;left:0;width:min(320px,85vw);height:calc(100vh - 58px);box-shadow:12px 5px 32px rgba(20,56,68,.18)}
+ .course-sidebar.sidebar-visible{display:block}
+ .mobile-bar{height:58px;background:white;border-bottom:1px solid #e4ecef;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 16px;position:sticky;top:0;z-index:12}
+ .mobile-bar strong{font-size:14px;color:#143d48;max-width:55%;line-height:1.22}
+ .mobile-menu-button{background:#e5f3f3;color:#007c89;border:0;border-radius:8px;padding:9px 11px;font-size:12px;font-weight:700;cursor:pointer}
+ .learning-main{padding:19px 12px 34px}
+ .lesson-panel{padding:23px 20px;min-height:380px;border-radius:13px}
+ .lesson-panel>h1,.closing-content>h1{font-size:24px}
+ .lesson-intro{padding:0}
+ .intro-hero{padding:31px 25px}
+ .intro-hero h1{font-size:28px}
+ .intro-hero p{font-size:14px}
+ .intro-content{padding:21px 23px 28px}
+ .learning-footer{align-items:stretch;flex-direction:column;gap:16px;padding:20px 3px 0}
+ .footer-progress{max-width:100%;width:100%}
+ .footer-actions{justify-content:space-between}
+ .nav-button{flex:1;min-width:0;padding:12px 10px;font-size:13px}
+ .practice-choice-grid{grid-template-columns:1fr}
+ .lesson-panel .katex-display{overflow-x:auto;overflow-y:hidden}
+}
+
+/* Soporte de preguntas independientes en una misma pantalla, sin alterar el diseño. */
+.check-list{display:grid;gap:24px}
+.check-item+.check-item{border-top:1px solid var(--border);padding-top:24px}
+@media(max-width:720px){.check-list{gap:20px}.check-item+.check-item{padding-top:20px}}
+/* Ilustraciones geométricas de los dos ejemplos presentes en la guía. */
+.area-figure{margin:20px auto 14px;max-width:690px;text-align:center}
+.area-figure img{display:block;width:100%;height:auto;max-height:345px;object-fit:contain}
+.area-figure figcaption{margin-top:5px;color:#5a7580;font-size:12.5px}

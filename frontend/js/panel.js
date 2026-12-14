@@ -14,7 +14,7 @@
 
   var estId = null, courseId = null;
   var data = null, scormSel = null;
-  var chartEvol = null, chartScatter = null, chartTiempo = null, chartUnidades = null;
+  var chartEvol = null, chartTiempo = null;
 
   // ---------- Utilidades ----------
   function esc(x) {
@@ -62,9 +62,11 @@
     return (s / 3600).toFixed(1) + " h";
   }
 
-  // Divide nombres largos en varias líneas para etiquetas limpias en Chart.js
+  // Divide nombres largos en varias líneas por palabras completas para etiquetas limpias en Chart.js
   function wrapLabel(str, maxLen) {
-    var words = String(str || "").split(/\s+/);
+    var clean = String(str || "").trim();
+    if (!clean) return "";
+    var words = clean.split(/\s+/);
     var lines = [], cur = "";
     words.forEach(function (w) {
       if (!cur) { cur = w; }
@@ -134,8 +136,6 @@
     $("kpi-scorm-time").textContent = fmtTiempo(scormSec);
     $("kpi-quiz-time").textContent = fmtTiempo(quizSec);
 
-    renderPerformance();
-
     // Avance del curso (hechos / total del catálogo)
     var res = data.resumen || {};
     var scDone = res.scorm_completados != null ? res.scorm_completados : data.scorm.filter(function (s) { return s.completado; }).length;
@@ -151,66 +151,12 @@
     $("kpi-avance-pct").textContent = pct(done, all) + "%";
   }
 
-  function renderPerformance() {
-    var scBest = {}, qzBest = {};
-    var scFirst = {}, scLast = {}, qzFirst = {}, qzLast = {};
-
-    data.intentos_scorm.forEach(function (a) {
-      var m = metrics(a.results);
-      if (m.total <= 0) return;
-      var p = m.pct;
-      if (scBest[a.scorm_id] == null || p > scBest[a.scorm_id]) scBest[a.scorm_id] = p;
-      if (!scFirst[a.scorm_id] || a.intento < scFirst[a.scorm_id].intento) scFirst[a.scorm_id] = { intento: a.intento, pct: p };
-      if (!scLast[a.scorm_id] || a.intento > scLast[a.scorm_id].intento) scLast[a.scorm_id] = { intento: a.intento, pct: p };
-    });
-
-    data.intentos_quiz.forEach(function (a) {
-      if (!(a.nota_maxima > 0)) return;
-      var p = quizPct(a);
-      if (qzBest[a.quiz_id] == null || p > qzBest[a.quiz_id]) qzBest[a.quiz_id] = p;
-      if (!qzFirst[a.quiz_id] || a.intento < qzFirst[a.quiz_id].intento) qzFirst[a.quiz_id] = { intento: a.intento, pct: p };
-      if (!qzLast[a.quiz_id] || a.intento > qzLast[a.quiz_id].intento) qzLast[a.quiz_id] = { intento: a.intento, pct: p };
-    });
-
-    var scVals = Object.keys(scBest).map(function (k) { return scBest[k]; });
-    var qzVals = Object.keys(qzBest).map(function (k) { return qzBest[k]; });
-    var allVals = scVals.concat(qzVals);
-
-    var avgAll = allVals.length ? Math.round(allVals.reduce(function (a, b) { return a + b; }, 0) / allVals.length) : null;
-    var avgSc = scVals.length ? Math.round(scVals.reduce(function (a, b) { return a + b; }, 0) / scVals.length) : null;
-    var avgQz = qzVals.length ? Math.round(qzVals.reduce(function (a, b) { return a + b; }, 0) / qzVals.length) : null;
-
-    // Evolución promedio entre el primer y último intento en actividades repetidas
-    var deltas = [];
-    Object.keys(scFirst).forEach(function (k) {
-      if (scLast[k].intento > scFirst[k].intento) deltas.push(scLast[k].pct - scFirst[k].pct);
-    });
-    Object.keys(qzFirst).forEach(function (k) {
-      if (qzLast[k].intento > qzFirst[k].intento) deltas.push(qzLast[k].pct - qzFirst[k].pct);
-    });
-
-    $("kpi-perf-avg").textContent = avgAll != null ? avgAll + "%" : "—";
-    $("kpi-perf-sub").textContent = allVals.length
-      ? "mejor logro en " + allVals.length + " actividad(es) evaluada(s)"
-      : "sin actividades evaluadas aún";
-    $("kpi-perf-scorm").textContent = avgSc != null ? avgSc + "%" : "—";
-    $("kpi-perf-quiz").textContent = avgQz != null ? avgQz + "%" : "—";
-
-    if (deltas.length) {
-      var avgDelta = Math.round(deltas.reduce(function (a, b) { return a + b; }, 0) / deltas.length);
-      var sign = avgDelta > 0 ? "+" : "";
-      $("kpi-perf-delta").textContent = sign + avgDelta + " pts (" + deltas.length + " act.)";
-    } else {
-      $("kpi-perf-delta").textContent = "Sin reintentos aún";
-    }
-  }
-
   // ---------- Gráficos ----------
   function renderCharts() {
     if (!window.Chart) return;
     var groups = {}, order = [];
     function put(key, nombre, intento, p, raw) {
-      if (!groups[key]) { groups[key] = { full: nombre, tick: wrapLabel(nombre, 20), att: {} }; order.push(key); }
+      if (!groups[key]) { groups[key] = { full: nombre, tick: wrapLabel(nombre, 16), att: {} }; order.push(key); }
       groups[key].att[intento] = { pct: p, raw: raw };
     }
     data.intentos_scorm.forEach(function (a) {
@@ -254,7 +200,7 @@
           },
           x: {
             grid: { display: false }, border: { color: THEME.line },
-            ticks: { color: THEME.ink, font: { family: THEME.body, size: 11 }, maxRotation: 25, minRotation: 0 }
+            ticks: { autoSkip: false, color: THEME.ink, font: { family: THEME.body, size: 11 }, maxRotation: 0, minRotation: 0 }
           }
         },
         plugins: {
@@ -269,93 +215,7 @@
       }
     });
 
-    // Agrupar intentos por actividad para diferenciarlas por color y mantener forma por tipo (círculo = SCORM, rombo = Quiz)
-    var scatterGroups = {}, scatterOrder = [];
-    data.intentos_scorm.forEach(function (a) {
-      var k = "s" + a.scorm_id;
-      if (!scatterGroups[k]) {
-        scatterGroups[k] = { label: a.nombre, tipo: "Material interactivo", pointStyle: "circle", points: [] };
-        scatterOrder.push(k);
-      }
-      var m = metrics(a.results);
-      scatterGroups[k].points.push({
-        x: Number((a.segundos / 60).toFixed(2)),
-        y: m.pct,
-        actividad: a.nombre,
-        tipo: "Material interactivo",
-        intento: a.intento,
-        detalle: m.ok + "/" + m.total + " aciertos · " + fmtTiempo(a.segundos)
-      });
-    });
-    data.intentos_quiz.forEach(function (a) {
-      var k = "q" + a.quiz_id;
-      if (!scatterGroups[k]) {
-        scatterGroups[k] = { label: a.nombre, tipo: "Cuestionario", pointStyle: "rectRot", points: [] };
-        scatterOrder.push(k);
-      }
-      scatterGroups[k].points.push({
-        x: Number(a.minutos.toFixed(2)),
-        y: quizPct(a),
-        actividad: a.nombre,
-        tipo: "Cuestionario",
-        intento: a.intento,
-        detalle: a.nota.toFixed(1) + " / " + a.nota_maxima.toFixed(1) + " · " + fmtTiempo(a.minutos * 60)
-      });
-    });
-
-    var scatterDatasets = scatterOrder.map(function (k, idx) {
-      var g = scatterGroups[k];
-      var col = ACTIVITY_COLORS[idx % ACTIVITY_COLORS.length];
-      var isQuiz = g.pointStyle === "rectRot";
-      return {
-        label: g.label,
-        data: g.points,
-        backgroundColor: col.bg,
-        borderColor: isQuiz ? THEME.ink : col.border,
-        borderWidth: isQuiz ? 1 : 1.5,
-        pointStyle: g.pointStyle,
-        pointRadius: isQuiz ? 7 : 6,
-        pointHoverRadius: isQuiz ? 9 : 8
-      };
-    });
-
-    var scatterLegend = {
-      position: "bottom",
-      labels: {
-        usePointStyle: true,
-        pointStyleWidth: 10,
-        boxHeight: 8,
-        padding: 10,
-        color: THEME.inkSoft,
-        font: { family: THEME.body, size: 11 }
-      }
-    };
-
     var axisTitle = function (t) { return { display: true, text: t, color: THEME.inkSoft, font: { family: THEME.body, size: 11 } }; };
-    if (chartScatter) chartScatter.destroy();
-    chartScatter = new Chart($("chart-scatter").getContext("2d"), {
-      type: "scatter",
-      data: { datasets: scatterDatasets },
-      options: {
-        responsive: true, maintainAspectRatio: false,
-        scales: {
-          x: { beginAtZero: true, grid: { color: THEME.line }, border: { color: THEME.line }, title: axisTitle("Tiempo invertido (min)"), ticks: { color: THEME.inkSoft, font: { family: THEME.mono, size: 11 } } },
-          y: {
-            beginAtZero: true, max: 105, grid: { color: THEME.line }, border: { color: THEME.line }, title: axisTitle("Logro (%)"),
-            ticks: { color: THEME.inkSoft, font: { family: THEME.mono, size: 11 }, callback: function (v) { return v <= 100 ? v + "%" : ""; } }
-          }
-        },
-        plugins: {
-          legend: scatterLegend,
-          tooltip: Object.assign({}, tooltip, {
-            bodyFont: { family: THEME.mono, size: 11.5 }, callbacks: {
-              title: function (c) { return c[0].raw.actividad + " (Intento " + c[0].raw.intento + ")"; },
-              label: function (c) { return c.raw.tipo + " | Logro: " + c.raw.y + "% | " + c.raw.detalle; }
-            }
-          })
-        }
-      }
-    });
 
     // Tiempo por actividad (horizontal) con nombres reales
     var tAct = [], tSc = {}, tQz = {};
@@ -367,11 +227,15 @@
       if (!tQz[a.quiz_id]) tQz[a.quiz_id] = { nombre: a.nombre, seg: 0 };
       tQz[a.quiz_id].seg += (Number(a.minutos) || 0) * 60;
     });
-    Object.keys(tSc).forEach(function (k) { tAct.push({ full: tSc[k].nombre, tick: wrapLabel(tSc[k].nombre, 24), seg: tSc[k].seg, q: false }); });
-    Object.keys(tQz).forEach(function (k) { tAct.push({ full: tQz[k].nombre, tick: wrapLabel(tQz[k].nombre, 24), seg: tQz[k].seg, q: true }); });
+    Object.keys(tSc).forEach(function (k) { tAct.push({ full: tSc[k].nombre, tick: wrapLabel(tSc[k].nombre, 20), seg: tSc[k].seg, q: false }); });
+    Object.keys(tQz).forEach(function (k) { tAct.push({ full: tQz[k].nombre, tick: wrapLabel(tQz[k].nombre, 20), seg: tQz[k].seg, q: true }); });
 
+    var tiempoCanvas = $("chart-tiempo");
+    if (tiempoCanvas && tiempoCanvas.parentElement) {
+      tiempoCanvas.parentElement.style.height = Math.max(245, tAct.length * 46 + 44) + "px";
+    }
     if (chartTiempo) chartTiempo.destroy();
-    chartTiempo = new Chart($("chart-tiempo").getContext("2d"), {
+    chartTiempo = new Chart(tiempoCanvas.getContext("2d"), {
       type: "bar",
       data: {
         labels: tAct.map(function (a) { return a.tick; }),
@@ -385,7 +249,7 @@
         indexAxis: "y", responsive: true, maintainAspectRatio: false,
         scales: {
           x: { beginAtZero: true, grid: { color: THEME.line }, border: { color: THEME.line }, title: axisTitle("Minutos"), ticks: { color: THEME.inkSoft, font: { family: THEME.mono, size: 11 } } },
-          y: { grid: { display: false }, border: { color: THEME.line }, ticks: { color: THEME.ink, font: { family: THEME.body, size: 11 } } }
+          y: { grid: { display: false }, border: { color: THEME.line }, ticks: { autoSkip: false, color: THEME.ink, font: { family: THEME.body, size: 11 } } }
         },
         plugins: {
           legend: { display: false },
@@ -429,146 +293,58 @@
 
     thead.innerHTML = "<tr><th>Pregunta</th>" +
       parsed.map(function (p) { return '<th style="text-align:center;">Intento ' + p.intento + "</th>"; }).join("") +
-      "<th>Evolución</th></tr>";
+      "</tr>";
 
     if (!qids.length) {
       var p0 = parsed[0];
-      tbody.innerHTML = '<tr><td colspan="' + (parsed.length + 2) + '" style="color:var(--soft); text-align:center; padding:18px;">' +
+      tbody.innerHTML = '<tr><td colspan="' + (parsed.length + 1) + '" style="color:var(--soft); text-align:center; padding:18px;">' +
         'Sin preguntas respondidas. Llegó a la pantalla <span class="mono" style="color:var(--accent);">' + esc(p0.pantalla || "-") + '</span> en <span class="mono">' + fmtTiempo(p0.segundos) + '</span> con estado <span class="mono">' + esc(traducirEstado(p0.estado).texto) + "</span>.</td></tr>";
       return;
     }
 
     tbody.innerHTML = qids.map(function (qid, i) {
-      var first = parsed[0], last = parsed[parsed.length - 1];
       var cells = parsed.map(function (p) {
         var r = (p.results || {})[qid];
         if (r === true) return '<td style="text-align:center;"><span class="mark-ok" title="Correcta">✓</span></td>';
         if (r === false) return '<td style="text-align:center;"><span class="mark-err" title="Incorrecta">✗</span></td>';
         return '<td style="text-align:center; color:var(--soft);">—</td>';
       }).join("");
-      var a1 = (first.answers || {})[qid], aL = (last.answers || {})[qid];
-      var ok1 = (first.results || {})[qid], okL = (last.results || {})[qid];
-      var multi = parsed.length > 1, estado;
-      if (multi && ok1 === false && okL === false && a1 === aL) estado = '<span class="pill persist">Error persistente</span>';
-      else if (multi && ok1 === false && okL === true) estado = '<span class="pill">Corregida</span>';
-      else if (multi && ok1 === true && okL === false) estado = '<span class="pill none">Retrocedió</span>';
-      else if (okL === false) estado = '<span class="pill none">Incorrecta</span>';
-      else estado = '<span style="color:var(--soft); font-size:12.5px;">Correcta</span>';
-      return '<tr><td class="matrix-q" title="' + esc(qid) + '">P' + (i + 1) + "</td>" + cells + "<td>" + estado + "</td></tr>";
+      return '<tr><td class="matrix-q" title="' + esc(qid) + '">P' + (i + 1) + "</td>" + cells + "</tr>";
     }).join("");
   }
 
-  // ---------- Gráfico SCORM por unidad ----------
+  // ---------- Gráfico de círculos SCORM por unidad ----------
   function renderUnitsMatrix() {
-    var wrap = $("units-chart-wrap");
-    if (!wrap) return;
-    var units = data.scorm_por_unidad || [];
-    if (chartUnidades) { chartUnidades.destroy(); chartUnidades = null; }
-
+    var box = $("units-dots");
+    if (!box) return;
+    var units = (data.scorm_por_unidad || []).filter(function (u) {
+      return (u.scorms || []).length > 0;
+    });
     if (!units.length) {
-      wrap.style.height = "auto";
-      wrap.innerHTML = '<div class="empty" style="text-align:center; padding:18px;">Aún no hay unidades con material interactivo registradas en el curso.</div>';
+      box.innerHTML = '<div class="empty" style="text-align:center; padding:18px;">Aún no hay secciones con material interactivo en el curso.</div>';
       return;
     }
 
-    if (!$("chart-unidades")) {
-      wrap.innerHTML = '<canvas id="chart-unidades"></canvas>';
-    }
-    wrap.style.height = Math.max(190, units.length * 46 + 60) + "px";
-    if (!window.Chart) return;
+    box.innerHTML = units.map(function (u) {
+      var scorms = u.scorms || [];
+      var dotsHtml = scorms.length
+        ? scorms.map(function (s) {
+            var cls = s.estado === "completado" ? "done" : (s.estado === "en_progreso" ? "progress" : "pending");
+            var label = s.estado === "completado" ? "Completado" : (s.estado === "en_progreso" ? "En progreso" : "Pendiente");
+            return '<i class="scorm-dot ' + cls + '" title="' + esc(s.nombre + " (" + label + ")") + '"></i>';
+          }).join("")
+        : '<span class="unit-row-empty">Sin material interactivo</span>';
 
-    var labels = units.map(function (u) { return wrapLabel(u.unidad, 26); });
-    var maxTotal = units.reduce(function (m, u) { return Math.max(m, u.total || 0); }, 1);
+      var countHtml = scorms.length
+        ? '<div class="unit-row-count">' + u.completados + " / " + u.total + "</div>"
+        : '<div class="unit-row-count muted">—</div>';
 
-    chartUnidades = new Chart($("chart-unidades").getContext("2d"), {
-      type: "bar",
-      data: {
-        labels: labels,
-        datasets: [
-          {
-            label: "Completados",
-            data: units.map(function (u) { return u.completados || 0; }),
-            backgroundColor: THEME.accent,
-            borderColor: THEME.accent,
-            borderWidth: 1,
-            borderRadius: 4,
-            maxBarThickness: 24
-          },
-          {
-            label: "En progreso",
-            data: units.map(function (u) { return u.en_progreso || 0; }),
-            backgroundColor: "rgba(184, 146, 58, 0.35)",
-            borderColor: THEME.accent,
-            borderWidth: 1,
-            borderRadius: 4,
-            maxBarThickness: 24
-          },
-          {
-            label: "Pendientes",
-            data: units.map(function (u) { return u.pendientes || 0; }),
-            backgroundColor: "rgba(230, 235, 238, 0.12)",
-            borderColor: "rgba(230, 235, 238, 0.28)",
-            borderWidth: 1,
-            borderRadius: 4,
-            maxBarThickness: 24
-          }
-        ]
-      },
-      options: {
-        indexAxis: "y",
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          x: {
-            stacked: true,
-            beginAtZero: true,
-            suggestedMax: maxTotal,
-            grid: { color: THEME.line },
-            border: { color: THEME.line },
-            title: { display: true, text: "Cantidad de módulos SCORM", color: THEME.inkSoft, font: { family: THEME.body, size: 11 } },
-            ticks: { stepSize: 1, precision: 0, color: THEME.inkSoft, font: { family: THEME.mono, size: 11 } }
-          },
-          y: {
-            stacked: true,
-            grid: { display: false },
-            border: { color: THEME.line },
-            ticks: { color: THEME.ink, font: { family: THEME.body, size: 11.5 } }
-          }
-        },
-        plugins: {
-          legend: {
-            position: "bottom",
-            labels: { color: THEME.inkSoft, boxWidth: 12, padding: 12, font: { family: THEME.body, size: 11.5 } }
-          },
-          tooltip: {
-            backgroundColor: THEME.bg,
-            borderColor: THEME.accent,
-            borderWidth: 1,
-            titleColor: THEME.accent,
-            bodyColor: THEME.ink,
-            titleFont: { family: THEME.body, size: 12 },
-            bodyFont: { family: THEME.mono, size: 11.5 },
-            callbacks: {
-              title: function (c) {
-                var u = units[c[0].dataIndex];
-                return u.unidad + " (" + u.completados + "/" + u.total + " · " + u.porcentaje + "%)";
-              },
-              label: function (c) {
-                return c.dataset.label + ": " + c.raw;
-              },
-              afterBody: function (c) {
-                var u = units[c[0].dataIndex];
-                if (!u.scorms || !u.scorms.length) return [];
-                return [""].concat(u.scorms.slice(0, 6).map(function (s) {
-                  var icon = s.estado === "completado" ? "✓" : (s.estado === "en_progreso" ? "◐" : "○");
-                  return icon + " " + s.nombre;
-                }));
-              }
-            }
-          }
-        }
-      }
-    });
+      return '<div class="unit-row">' +
+        '<div class="unit-row-name" title="' + esc(u.unidad) + '">' + esc(u.unidad) + "</div>" +
+        '<div class="unit-row-dots">' + dotsHtml + "</div>" +
+        countHtml +
+      "</div>";
+    }).join("");
   }
 
   // ---------- Bitácora ----------

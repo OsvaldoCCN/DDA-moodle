@@ -165,6 +165,7 @@ class MoodleSRLParser:
         for quiz in raw_data.get('quizzes', []):
             quizzes.append({
                 "quiz_id": quiz.get('id'),
+                "cmid": quiz.get('coursemodule'),
                 "curso_id": quiz.get('course'),
                 "nombre": quiz.get('name'),
                 "fecha_cierre": quiz.get('timeclose'),
@@ -179,6 +180,7 @@ class MoodleSRLParser:
         for scorm in raw_data.get('scorms', []):
             scorms.append({
                 "scorm_id": scorm.get('id'),
+                "cmid": scorm.get('coursemodule'),
                 "curso_id": scorm.get('course'),
                 "nombre": scorm.get('name')
             })
