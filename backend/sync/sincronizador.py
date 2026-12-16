@@ -24,6 +24,7 @@ def sincronizar_actividades_cron(course_id: int) -> None:
     con = conexion_directa()
     cur = con.cursor(dictionary=True)
     try:
+        comun.registrar_curso(cur, course_id)
         quizzes, scorms = comun.obtener_actividades(course_id)
         mapa = comun.sincronizar_secciones(cur, course_id)
         comun.guardar_catalogo(cur, course_id, quizzes, scorms, mapa)

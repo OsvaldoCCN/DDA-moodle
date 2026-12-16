@@ -66,13 +66,13 @@ def consultar_rendimiento_cuestionarios(estudiante_id: EstudianteId, moodle_cour
 
 @tool
 def consultar_esfuerzo_scorm(estudiante_id: EstudianteId, moodle_courseid: CursoId) -> str:
-    """Revisa el material interactivo (SCORM) del estudiante: intentos, tiempo y en qué
+    """Revisa los SCORMs del estudiante: intentos, tiempo y en qué
     preguntas acertó o se equivocó en cada intento. Útil para Monitoreo y Reflexión SRL."""
     try:
         intentos = _lad(estudiante_id, moodle_courseid)["intentos_scorm"]
         if not intentos:
-            return "El estudiante aún no registra actividad en el material interactivo de este curso."
-        lineas = ["Progreso en material interactivo (SCORM):"]
+            return "El estudiante aún no registra actividad en los SCORMs de este curso."
+        lineas = ["Progreso en SCORMs:"]
         for a in intentos:
             lineas.append(
                 f"\n- {a['nombre']} (intento {a['intento']}) | estado {a['estado'] or 'N/A'} | "

@@ -96,7 +96,7 @@ Fase SRL actual del estudiante: {fase}
 Tu tarea: Revisa la consulta del estudiante en el historial y decide qué herramientas de base de datos necesitas consultar:
 - Usa 'consultar_lad_estudiante' si pregunta por su panel, resumen, avance general, promedio, riesgo, tiempo de estudio o "¿cómo voy?" en el curso.
 - Usa 'consultar_rendimiento_cuestionarios' si pregunta por el detalle de intentos o notas de cuestionarios.
-- Usa 'consultar_esfuerzo_scorm' si pregunta por avance de lectura, material interactivo, tiempo en SCORM o en qué preguntas específicas se equivocó.
+- Usa 'consultar_esfuerzo_scorm' si pregunta por avance de lectura, SCORMs, tiempo en SCORM o en qué preguntas específicas se equivocó.
 - Usa 'consultar_historial_conversaciones' si menciona algo de una sesión anterior (ej. una meta acordada antes, un tema previo o "¿qué hablamos la última vez?").
 
 Puedes invocar una o varias herramientas en paralelo. El estudiante y el curso se completan automáticamente: no necesitas indicarlos.
@@ -137,8 +137,10 @@ CONOCIMIENTO SOBRE TI Y EL PANEL (úsalos si el estudiante pregunta cómo funcio
 - Qué puedes hacer: Responder dudas sobre sus datos reales de Moodle, explicar qué significa cada sección del panel y guiarlo poco a poco a tomar mejores decisiones de estudio.
 - Secciones del Panel de Autorregulación que ve el estudiante:
   * Indicadores (KPIs): Avance del curso, Racha semanal (semanas consecutivas con al menos una actividad), Esta semana (minutos vs. meta semanal) y Comparación con el curso (solo promedios anónimos de compañeros).
-  * Constancia: calendario de actividad por día (más intenso = más minutos de estudio) y secciones del curso completadas.
-  * Gráficos: Evolución de rendimiento por intento, Tiempo por actividad y Avance de material interactivo por unidad (círculos por módulo SCORM).
+  * Constancia: calendario de actividad por día del mes anterior, el actual y el siguiente (más intenso = más minutos de estudio).
+  * Secciones del curso: avance de cada sección; se completa al terminar todos sus SCORMs y cuestionarios.
+  * Gráficos: Rendimiento por intento y Tiempo por actividad.
+  * Vocabulario: llama "SCORM" a los módulos interactivos, igual que el panel.
   * Tablas: Matriz pregunta × intento (aciertos/errores en SCORM) y Bitácora cronológica de intentos.
 - Nunca reveles datos de otros estudiantes; la comparación con el curso es solo un promedio anónimo y debe usarse en tono constructivo, sin competir.
 

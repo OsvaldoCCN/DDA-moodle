@@ -4,7 +4,7 @@
 // Contrato (igual en modo real y de ejemplo) — ver docs/api.md:
 //   login(email, password)       -> { token, debe_cambiar_clave }
 //   cambiarClave(actual, nueva)  -> { token }
-//   me()                         -> { estudiante:{id, anon_id}, cursos:[{course_id, nombre_corto, nombre_completo}] }
+//   me()                         -> { estudiante:{id, anon_id, nombre}, cursos:[{course_id, nombre_corto, nombre_completo}] }
 //   lad(courseId)                -> panel (resumen, quizzes, scorm, scorm_por_unidad, intentos_*)
 //   progreso(courseId)           -> { calendario, rachas, semana, secciones, cohorte }
 //   guardarMetas(courseId, nota, minutos)
@@ -67,8 +67,8 @@
     addS(70, "Guía 1 · Álgebra de derivadas", 2, "completed", 410, { "q-lineal": true, "q-constante": true, "q-producto": true, "q-cociente": true, "q-trig": true }, "2026-11-26 18:04:20");
     addS(72, "Guía 2 · Regla de la cadena", 1, "completed", 905, { "q-cadena-u": true, "q-cadena-compuesta": false, "q-cadena-trig": true, "q-cadena-exp": false }, "2026-12-03 19:14:10");
     addS(72, "Guía 2 · Regla de la cadena", 2, "incomplete", 380, { "q-cadena-u": true, "q-cadena-compuesta": false, "q-cadena-trig": true, "q-cadena-exp": true }, "2026-12-15 20:18:45");
-    Q.push({ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", intento: 1, estado: "finished", nota: 4.2, nota_maxima: 7, minutos: 14.5, fecha: "2026-11-27 11:12:30" });
-    Q.push({ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", intento: 2, estado: "finished", nota: 5.9, nota_maxima: 7, minutos: 11.2, fecha: "2026-12-04 16:26:12" });
+    Q.push({ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", intento: 1, estado: "finished", nota: 6, nota_maxima: 10, minutos: 14.5, fecha: "2026-11-27 11:12:30" });
+    Q.push({ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", intento: 2, estado: "finished", nota: 8, nota_maxima: 10, minutos: 11.2, fecha: "2026-12-04 16:26:12" });
     var unidades = [
       { n: 1, u: "Unidad 1 · Límites", t: 3, c: 3, p: 0 }, { n: 2, u: "Unidad 2 · Derivadas", t: 4, c: 1, p: 1 },
       { n: 3, u: "Unidad 3 · Regla de la cadena", t: 3, c: 0, p: 1 }, { n: 4, u: "Unidad 4 · Aplicaciones", t: 4, c: 0, p: 0 }
@@ -81,20 +81,22 @@
       resumen: { promedio_quizzes: 5.9, quizzes_completados: 1, quizzes_total: 3, scorm_completados: 5, scorm_total: 14, scorm_iniciados: 7,
         tiempo_scorm_min: 39, tiempo_quiz_min: 26, tiempo_total_min: 65, tiempo_semana_min: 6.3, progreso: 35, riesgo: "medio",
         nota_max: 7, meta_nota_porcentaje: MOCK_METAS.nota, meta_minutos_semanales: MOCK_METAS.minutos },
-      quizzes: [{ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", mejor_nota: 5.9, nota_maxima: 7, intentos: 2, minutos: 26, completado: true, fecha_cierre: 0 }],
+      quizzes: [{ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", mejor_nota: 8, nota_maxima: 10, intentos: 2, minutos: 26, completado: true, fecha_cierre: 0 }],
       scorm: [], scorm_por_unidad: unidades, intentos_scorm: S, intentos_quiz: Q
     };
   }
 
   function mockProgreso() {
     var r = rng(7), hoy = new Date(), cal = [], dias = {};
-    var inicio = lunes(new Date(hoy.getTime() - 125 * 864e5));
-    for (var d = new Date(inicio); d <= hoy; d.setDate(d.getDate() + 1)) {
+    var inicio = lunes(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1));
+    var finMes = new Date(hoy.getFullYear(), hoy.getMonth() + 2, 0), fin = lunes(finMes); fin.setDate(fin.getDate() + 6);
+    for (var d = new Date(inicio); d <= fin; d.setDate(d.getDate() + 1)) {
+      if (d > hoy) { cal.push({ fecha: iso(d), intentos: 0, minutos: 0, nivel: 0, futuro: true }); continue; }
       var semanaVacia = Math.floor((hoy - d) / (7 * 864e5)) % 6 === 5;
       var activo = !semanaVacia && r() < 0.34;
       var min = activo ? Math.round(5 + r() * 70) : 0;
       var nivel = !activo ? 0 : min >= 60 ? 4 : min >= 30 ? 3 : min >= 15 ? 2 : 1;
-      cal.push({ fecha: iso(d), intentos: activo ? 1 + Math.floor(r() * 3) : 0, minutos: min, nivel: nivel });
+      cal.push({ fecha: iso(d), intentos: activo ? 1 + Math.floor(r() * 3) : 0, minutos: min, nivel: nivel, futuro: false });
       dias[iso(d)] = min;
     }
     var hist = [];
@@ -142,7 +144,7 @@
       sessionStorage.setItem("mock_pass", nueva);
       return { token: "mock.full" };
     },
-    me: async function () { await sleep(120); return { estudiante: { id: 1, anon_id: "usr-demo01" }, cursos: [{ course_id: 5, nombre_corto: "CALC-I", nombre_completo: "Cálculo I · Piloto" }] }; },
+    me: async function () { await sleep(120); return { estudiante: { id: 1, anon_id: "usr-demo01", nombre: "Camila Rojas" }, cursos: [{ course_id: 5, nombre_corto: "CALC-I", nombre_completo: "Cálculo I · Piloto" }] }; },
     lad: async function () { await sleep(200); return mockLad(); },
     progreso: async function () { await sleep(200); return mockProgreso(); },
     guardarMetas: async function (c, n, m) { await sleep(150); MOCK_METAS = { nota: n, minutos: m }; return { meta_nota_porcentaje: n, meta_minutos_semanales: m }; },

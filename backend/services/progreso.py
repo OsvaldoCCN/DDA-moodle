@@ -25,7 +25,6 @@ from services.lad import ESTADOS_QUIZ_OK, ESTADOS_SCORM_OK, nombre_seccion
 # Umbrales de intensidad del calendario de actividad (minutos en el día)
 NIVELES_MINUTOS = (15, 30, 60)  # nivel 1: >0 | 2: >=15 | 3: >=30 | 4: >=60
 SEMANAS_HISTORIAL = 8
-DIAS_CALENDARIO = 7 * 18  # ~4 meses
 
 
 # --------------------------------------------------------------------------- utilidades puras
@@ -63,18 +62,28 @@ def nivel_intensidad(intentos: float, minutos: float) -> int:
     return nivel
 
 
-def calendario(dias: Dict[date, Dict[str, float]], hoy: date, n_dias: int = DIAS_CALENDARIO) -> List[Dict[str, Any]]:
-    """Serie diaria para el mapa de calor, empezando en lunes para alinear columnas por semana."""
-    inicio = inicio_semana(hoy - timedelta(days=n_dias - 1))
+def _sumar_meses(d: date, meses: int) -> date:
+    """Primer día del mes desplazado `meses` respecto del mes de `d`."""
+    total = d.year * 12 + (d.month - 1) + meses
+    return date(total // 12, total % 12 + 1, 1)
+
+
+def calendario(dias: Dict[date, Dict[str, float]], hoy: date) -> List[Dict[str, Any]]:
+    """Serie diaria del mes anterior, el actual y el siguiente, en semanas completas
+    (lunes a domingo). Los días posteriores a hoy van marcados como futuros."""
+    inicio = inicio_semana(_sumar_meses(hoy, -1))
+    ultimo = _sumar_meses(hoy, 2) - timedelta(days=1)
+    fin = inicio_semana(ultimo) + timedelta(days=6)
     salida = []
     d = inicio
-    while d <= hoy:
+    while d <= fin:
         info = dias.get(d, {"intentos": 0, "minutos": 0.0})
         salida.append({
             "fecha": d.isoformat(),
             "intentos": int(info["intentos"]),
             "minutos": round(info["minutos"], 1),
             "nivel": nivel_intensidad(info["intentos"], info["minutos"]),
+            "futuro": d > hoy,
         })
         d += timedelta(days=1)
     return salida
