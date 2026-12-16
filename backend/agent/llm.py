@@ -1,15 +1,11 @@
 from langchain_openai import ChatOpenAI
 
-from config import (
-    OPENROUTER_API_KEY,
-    OPENROUTER_URL,
-    OPENROUTER_MODEL,
-)
-
+from core.config import settings
 
 llm = ChatOpenAI(
-    model=OPENROUTER_MODEL,
-    api_key=OPENROUTER_API_KEY,
-    base_url=OPENROUTER_URL,
+    model=settings.openrouter_model,
+    api_key=settings.openrouter_api_key,
+    base_url=settings.openrouter_url,
+    timeout=60,
+    max_retries=2,
 )
-

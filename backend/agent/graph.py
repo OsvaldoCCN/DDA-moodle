@@ -1,7 +1,7 @@
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import MemorySaver
-from state import AgentState
-from nodes import (
+from agent.state import AgentState
+from agent.nodes import (
     gatekeeper_node, 
     srl_classifier_node, 
     data_orchestrator_node, 
@@ -9,7 +9,7 @@ from nodes import (
     generator_node, 
     llm_judge_node
 )
-from routing import route_gatekeeper, route_orchestrator
+from agent.routing import route_gatekeeper, route_orchestrator
 
 # Inicialización del Grafo de Estado
 workflow = StateGraph(AgentState)

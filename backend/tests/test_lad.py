@@ -1,0 +1,36 @@
+from datetime import datetime
+
+from services.lad import construir_lad, parsear_suspend_data
+
+AHORA = datetime(2026, 12, 16, 12)
+
+
+def test_parsear_suspend_data_tolera_basura():
+    assert parsear_suspend_data("no json")["results"] == {}
+    sd = parsear_suspend_data('{"key":"k","screenId":"cierre","results":{"q1":true}}')
+    assert sd["key"] == "k" and sd["pantalla"] == "cierre" and sd["results"] == {"q1": True}
+
+
+def test_construir_lad_basico():
+    catalogo = [
+        {"tipo": "quiz", "instancia_id": 19, "nombre": "Quiz A", "seccion_numero": 1, "seccion_nombre": "U1", "fecha_cierre": 0},
+        {"tipo": "scorm", "instancia_id": 70, "nombre": "Guía 1", "seccion_numero": 1, "seccion_nombre": "U1", "fecha_cierre": 0},
+        {"tipo": "scorm", "instancia_id": 72, "nombre": "Guía 2", "seccion_numero": 2, "seccion_nombre": "U2", "fecha_cierre": 0},
+    ]
+    quiz = [{"moodle_quizid": 19, "numero_intento": 1, "estado": "finished", "nota": 5.6, "nota_maxima": 7,
+             "minutos_usados": 10, "fecha_registro": datetime(2026, 12, 15)}]
+    scorm = [
+        {"moodle_scormid": 70, "numero_intento": 1, "estado": "incomplete", "tiempo_invertido_segundos": 120,
+         "puntaje": 0, "suspend_data": None, "fecha_registro": datetime(2026, 12, 1)},
+        {"moodle_scormid": 70, "numero_intento": 2, "estado": "completed", "tiempo_invertido_segundos": 180,
+         "puntaje": 80, "suspend_data": '{"results":{"a":true,"b":false}}', "fecha_registro": datetime(2026, 12, 14)},
+    ]
+    lad = construir_lad({"id": 3, "anon_id": "usr-x"}, 5, catalogo, [], quiz, scorm, 70.0, 60, ahora=AHORA, nota_max=7)
+    r = lad["resumen"]
+    assert r["quizzes_completados"] == 1 and r["scorm_completados"] == 1
+    assert r["progreso"] == 67  # 2 de 3 actividades
+    assert r["tiempo_total_min"] == 5 + 10
+    assert r["tiempo_semana_min"] == 13.0  # 10 min quiz + 3 min SCORM en los últimos 7 días
+    assert lad["scorm"][0]["aciertos"] == 1 and lad["scorm"][0]["total"] == 2
+    unidades = {u["seccion_numero"]: u for u in lad["scorm_por_unidad"]}
+    assert unidades[1]["completados"] == 1 and unidades[2]["pendientes"] == 1

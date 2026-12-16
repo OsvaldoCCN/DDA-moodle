@@ -1,7 +1,7 @@
 import os
 import logging
 from dotenv import load_dotenv
-from moodle_client import call_moodle_api
+from sync.moodle_client import call_moodle_api
 
 load_dotenv()
 
