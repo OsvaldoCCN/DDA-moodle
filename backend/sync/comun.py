@@ -166,7 +166,9 @@ def registrar_curso(cur, course_id: int) -> int:
     cursos = (raw or {}).get("courses") or []
     info = cursos[0] if cursos else {}
     if not info:
-        logger.warning("Moodle no devolvió el nombre del curso %s (¿falta core_course_get_courses_by_field en el token?)", course_id)
+        info = _curso_desde_matriculados(cur, course_id)
+    if not info:
+        logger.warning("Moodle no devolvió el nombre del curso %s", course_id)
     cur.execute(
         """INSERT INTO cursos (moodle_courseid, nombre_corto, nombre_completo)
            VALUES (%s, %s, %s)
@@ -176,3 +178,22 @@ def registrar_curso(cur, course_id: int) -> int:
     )
     cur.execute("SELECT id FROM cursos WHERE moodle_courseid = %s", (course_id,))
     return cur.fetchone()["id"]
+
+
+def _curso_desde_matriculados(cur, course_id: int) -> Dict[str, Any]:
+    """Respaldo si el token no permite core_course_get_courses_by_field: busca el curso
+    entre los cursos de un estudiante ya matriculado (core_enrol_get_users_courses)."""
+    cur.execute(
+        """SELECT e.moodle_userid FROM estudiantes e
+           JOIN curso_estudiantes ce ON ce.estudiante_id = e.id
+           JOIN cursos c ON c.id = ce.curso_id
+           WHERE c.moodle_courseid = %s LIMIT 1""",
+        (course_id,),
+    )
+    fila = cur.fetchone()
+    if not fila:
+        return {}
+    cursos = call_moodle_api("core_enrol_get_users_courses", userid=fila["moodle_userid"])
+    if not isinstance(cursos, list):
+        return {}
+    return next((c for c in cursos if isinstance(c, dict) and c.get("id") == course_id), {})
