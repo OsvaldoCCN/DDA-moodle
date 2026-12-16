@@ -1,10 +1,27 @@
-# Variables de entorno
+# Variables de entorno y credenciales (nunca versionar)
 .env
-/backend/.env
-/backend/agent/.env
+.env.*
+!.env.example
+**/.env
+!**/.env.example
 
-# Entorno virtual
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
 dda-env/
+.venv/
+venv/
 
-# Base de datos SQLite local
-database/__pycache__/
+# Logs
+*.log
+
+# Paquetes SCORM descargados (corpus local para el futuro RAG; no se versiona)
+backend/scorm_prueba/
+backend/scorm_descargas/
+
+# Editores / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
