@@ -60,9 +60,12 @@ def test_actividad_y_calendario():
     ]
     dias = actividad_por_dia(eventos)
     assert dias[date(2026, 12, 15)] == {"intentos": 2, "minutos": 35.0}
-    cal = calendario(dias, HOY, n_dias=14)
-    assert date.fromisoformat(cal[0]["fecha"]).weekday() == 0
-    assert cal[-1]["fecha"] == HOY.isoformat()
+    cal = calendario(dias, HOY)
+    # Mes anterior (nov 2026) a mes siguiente (ene 2027), en semanas completas
+    assert cal[0]["fecha"] == "2026-10-26" and date.fromisoformat(cal[0]["fecha"]).weekday() == 0
+    assert cal[-1]["fecha"] == "2027-01-31" and len(cal) % 7 == 0
+    assert next(c for c in cal if c["fecha"] == HOY.isoformat())["futuro"] is False
+    assert next(c for c in cal if c["fecha"] == "2027-01-01")["futuro"] is True
     dia = next(c for c in cal if c["fecha"] == "2026-12-15")
     assert dia["nivel"] == 3
 

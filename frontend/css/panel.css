@@ -111,26 +111,17 @@
 .h0 { background: var(--heat-0); } .h1 { background: var(--heat-1); } .h2 { background: var(--heat-2); }
 .h3 { background: var(--heat-3); } .h4 { background: var(--heat-4); }
 
-.consistency { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: var(--space-6); align-items: start; }
 .heatmap-wrap { overflow-x: auto; padding-bottom: var(--space-1); }
-.heatmap-wrap svg { display: block; }
+.heatmap-wrap svg { display: block; margin-inline: auto; }
 .heatmap-wrap rect.d { rx: 2.5; }
 .heatmap-wrap rect.d.l0 { fill: var(--heat-0); } .heatmap-wrap rect.d.l1 { fill: var(--heat-1); }
 .heatmap-wrap rect.d.l2 { fill: var(--heat-2); } .heatmap-wrap rect.d.l3 { fill: var(--heat-3); }
 .heatmap-wrap rect.d.l4 { fill: var(--heat-4); }
+.heatmap-wrap rect.d.future { fill: none; stroke: var(--color-line); stroke-dasharray: 2 2; }
 .heatmap-wrap rect.d.today { stroke: var(--color-accent); stroke-width: 1.5; }
 .heatmap-wrap rect.wk-active { fill: var(--color-accent); }
 .heatmap-wrap text { font-family: var(--font-body); font-size: 10px; fill: var(--color-ink-soft); }
 
-.weekly { display: grid; gap: var(--space-2); }
-.weekly-bars { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); align-items: end; gap: 6px; height: 110px; border-bottom: 1px solid var(--color-line); }
-.weekly-bars .bar { position: relative; height: 100%; display: flex; align-items: flex-end; }
-.weekly-bars .bar span { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--heat-2); transition: height .6s ease; }
-.weekly-bars .bar.met span { background: var(--color-primary); }
-.weekly-bars .bar.now span { background: var(--color-accent); }
-.weekly-bars .goal-line { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--color-ink-muted); pointer-events: none; }
-.weekly-goal { font-size: var(--fs-xs); color: var(--color-ink-soft); display: flex; align-items: center; gap: 6px; }
-.weekly-goal i { width: 16px; border-top: 2px dashed var(--color-ink-muted); }
 
 /* ---------- Secciones (habilidades) ---------- */
 .skills { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--space-3); }
@@ -170,17 +161,6 @@ tbody tr:hover td { background: var(--color-bg); }
 .mark.err { background: var(--color-danger-soft); color: var(--color-danger); }
 .center { text-align: center; }
 
-.unit-legend { display: flex; gap: var(--space-3); font-size: var(--fs-xs); color: var(--color-ink-soft); flex-wrap: wrap; }
-.unit-legend span { display: inline-flex; align-items: center; gap: 5px; }
-.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
-.dot.done { background: var(--color-primary); }
-.dot.progress { background: var(--color-surface); border: 3px solid var(--brand-amber); }
-.dot.pending { background: var(--color-surface-sunken); border: 1px solid var(--color-line-strong); }
-.units { display: grid; gap: var(--space-3); }
-.unit-row { display: grid; grid-template-columns: minmax(120px, 200px) 1fr auto; gap: var(--space-3); align-items: center; }
-.unit-name { font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.unit-dots { display: flex; flex-wrap: wrap; gap: 5px; }
-.unit-count { font-size: var(--fs-xs); color: var(--color-ink-soft); }
 
 /* ---------- Chat ---------- */
 .chat {
@@ -233,14 +213,11 @@ tbody tr:hover td { background: var(--color-bg); }
 @media (max-width: 1080px) {
   .layout { grid-template-columns: 1fr; }
   .chat { position: static; height: 620px; border-left: 0; border-top: 1px solid var(--color-line); }
-  .consistency { grid-template-columns: 1fr; }
 }
 @media (max-width: 760px) {
   .content { padding: var(--space-4); }
   .kpis, .grid-2 { grid-template-columns: 1fr; }
   .topbar { padding: 0 var(--space-4); }
   .topbar-user { display: none; }
-  .unit-row { grid-template-columns: 1fr auto; }
-  .unit-dots { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

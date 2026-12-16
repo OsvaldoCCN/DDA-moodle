@@ -72,7 +72,7 @@ def nombre_seccion(numero: int, nombre: Optional[str]) -> str:
 
 # --------------------------------------------------------------------------- consultas
 def obtener_estudiante(estudiante_id: int) -> Optional[Dict[str, Any]]:
-    return fetch_one("SELECT id, anon_id FROM estudiantes WHERE id = %s", (estudiante_id,))
+    return fetch_one("SELECT id, anon_id, nombre FROM estudiantes WHERE id = %s", (estudiante_id,))
 
 
 def cursos_del_estudiante(estudiante_id: int) -> List[Dict[str, Any]]:
@@ -280,7 +280,7 @@ def construir_lad(
     hechos = quizzes_completados + scorm_completados
     progreso = round(hechos / items * 100) if items else 0
 
-    # Avance del material interactivo por unidad
+    # Avance de SCORMs por unidad (lo usa el tutor)
     unidades: Dict[int, Dict[str, Any]] = {}
 
     def _unidad(num: int, nombre: Optional[str]) -> Dict[str, Any]:
@@ -385,11 +385,11 @@ def resumen_texto(lad: Dict[str, Any]) -> str:
     r = lad["resumen"]
     lineas = [
         "=== PANEL DE APRENDIZAJE DEL ESTUDIANTE ===",
-        f"- Material interactivo completado: {r['scorm_completados']}/{r['scorm_total']}",
+        f"- SCORMs completados: {r['scorm_completados']}/{r['scorm_total']}",
         f"- Cuestionarios completados: {r['quizzes_completados']}/{r['quizzes_total']}",
         f"- Promedio en cuestionarios: {r['promedio_quizzes']:.1f} (escala hasta {r['nota_max']:.0f})",
         f"- Tiempo total de estudio: {r['tiempo_total_min']} min "
-        f"(material: {r['tiempo_scorm_min']} min, cuestionarios: {r['tiempo_quiz_min']} min)",
+        f"(SCORMs: {r['tiempo_scorm_min']} min, cuestionarios: {r['tiempo_quiz_min']} min)",
         f"- Tiempo en los últimos 7 días: {r['tiempo_semana_min']} min "
         f"(meta semanal: {r['meta_minutos_semanales']} min)",
         f"- Progreso general: {r['progreso']}% | Nivel de riesgo SRL: {r['riesgo']}",
@@ -410,7 +410,7 @@ def resumen_texto(lad: Dict[str, Any]) -> str:
             f"{q['intentos']} intento(s) | {round(q['minutos'])} min | {estado} | "
             f"última actividad {fecha} | cierre {cierre}"
         )
-    lineas += ["", "Material interactivo (SCORM):"]
+    lineas += ["", "SCORMs:"]
     if not lad["scorm"]:
         lineas.append("  (Sin módulos iniciados aún)")
     for s in lad["scorm"]:

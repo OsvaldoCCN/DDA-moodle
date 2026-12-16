@@ -53,18 +53,6 @@ window.Progreso = (function () {
     }
     partes.push(act.dias_activos + " " + plural(act.dias_activos, "día activo", "días activos"));
     $("weekSub").innerHTML = partes.join(" · ");
-
-    // Barras de las últimas 8 semanas
-    var hist = s.historial || [];
-    var max = Math.max(meta, 1, Math.max.apply(null, hist.map(function (w) { return w.minutos; })));
-    var html = hist.map(function (w, i) {
-      var h = Math.round(w.minutos / max * 100);
-      var cls = "bar" + (i === hist.length - 1 ? " now" : (meta && w.minutos >= meta ? " met" : ""));
-      return '<div class="' + cls + '" title="Semana del ' + fmtFecha(w.inicio) + ": " + fmtMin(w.minutos) + '"><span style="height:' + h + '%"></span></div>';
-    }).join("");
-    if (meta) html += '<div class="goal-line" style="bottom:' + Math.round(meta / max * 100) + '%"></div>';
-    $("weeklyBars").innerHTML = html;
-    $("weeklyBars").setAttribute("aria-label", "Minutos por semana en las últimas " + hist.length + " semanas");
   }
 
   // ---------------------------------------------------------------- comparación social
@@ -73,9 +61,7 @@ window.Progreso = (function () {
     if (!c || !c.disponible) {
       card.classList.add("is-off");
       $("socialHeadline").textContent = "Comparación aún no disponible";
-      $("socialSub").textContent = c && c.motivo === "cohorte_pequena"
-        ? "Se mostrará cuando haya al menos " + c.minimo + " estudiantes activos en el curso, para proteger la privacidad de todos."
-        : "No encontramos tu matrícula en este curso.";
+      $("socialSub").textContent = "";
       return;
     }
     card.classList.remove("is-off");
@@ -103,31 +89,28 @@ window.Progreso = (function () {
     if (!cal || !cal.length) { box.innerHTML = '<p class="empty">Aún no hay actividad registrada.</p>'; return; }
     ultimoCalendario = cal;
     var semanas = Math.ceil(cal.length / 7);
-    var gap = 3, top = 18, left = 30;
-    // El tamaño de cada día se ajusta al ancho disponible (entre 11 y 22 px)
+    var gap = 4, top = 18, left = 30;
+    // El tamaño de cada día se ajusta al ancho disponible (entre 12 y 30 px)
     var disponible = (box.clientWidth || 600) - left - 4;
-    var cell = Math.max(11, Math.min(22, Math.floor(disponible / semanas) - gap));
+    var cell = Math.max(12, Math.min(30, Math.floor(disponible / semanas) - gap));
     var step = cell + gap;
     var w = left + semanas * step, h = top + 7 * step + 10;
-    var hoy = cal[cal.length - 1].fecha;
+    var hoy = null;
+    cal.forEach(function (c) { if (!c.futuro) hoy = c.fecha; });
     var out = ['<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + " " + h + '">'];
 
-    [0, 2, 4].forEach(function (d) {
-      out.push('<text x="0" y="' + (top + d * step + cell * 0.75) + '">' + DIAS[d] + "</text>");
+    [0, 2, 4, 6].forEach(function (d) {
+      out.push('<text x="0" y="' + (top + d * step + cell * 0.7) + '">' + DIAS[d] + "</text>");
     });
-    var mesPrevio = -1;
     cal.forEach(function (c, i) {
       var col = Math.floor(i / 7), fila = i % 7;
       var d = parseISO(c.fecha);
-      if (fila === 0 && d.getMonth() !== mesPrevio && d.getDate() <= 7) {
-        out.push('<text x="' + (left + col * step) + '" y="11">' + MESES[d.getMonth()] + "</text>");
-      }
-      if (fila === 0 && mesPrevio === -1) {
-        mesPrevio = d.getMonth(); // primer mes parcial: sin etiqueta para no encimar textos
-        mesPrevio = d.getMonth();
-      }
-      var titulo = fmtFecha(c.fecha) + ": " + (c.intentos ? c.intentos + " " + plural(c.intentos, "actividad", "actividades") + ", " + fmtMin(c.minutos) : "sin actividad");
-      out.push('<rect class="d l' + c.nivel + (c.fecha === hoy ? " today" : "") + '" x="' + (left + col * step) + '" y="' + (top + fila * step) +
+      // Etiqueta del mes sobre la semana que contiene su día 1
+      if (d.getDate() === 1) out.push('<text x="' + (left + col * step) + '" y="11">' + MESES[d.getMonth()] + "</text>");
+      var titulo = fmtFecha(c.fecha) + ": " + (c.futuro ? "próximamente"
+        : c.intentos ? c.intentos + " " + plural(c.intentos, "actividad", "actividades") + ", " + fmtMin(c.minutos) : "sin actividad");
+      var cls = c.futuro ? "d future" : "d l" + c.nivel + (c.fecha === hoy ? " today" : "");
+      out.push('<rect class="' + cls + '" x="' + (left + col * step) + '" y="' + (top + fila * step) +
         '" width="' + cell + '" height="' + cell + '"><title>' + esc(titulo) + "</title></rect>");
     });
     // Marca de semana activa (racha) bajo cada columna
@@ -137,9 +120,9 @@ window.Progreso = (function () {
     }
     out.push("</svg>");
     box.innerHTML = out.join("");
-    box.scrollLeft = box.scrollWidth;
-    var activos = cal.filter(function (c) { return c.intentos > 0; }).length;
-    box.setAttribute("aria-label", "Calendario de actividad: " + activos + " días con actividad en los últimos " + cal.length + " días");
+    var pasados = cal.filter(function (c) { return !c.futuro; });
+    var activos = pasados.filter(function (c) { return c.intentos > 0; }).length;
+    box.setAttribute("aria-label", "Calendario de actividad: " + activos + " días con actividad entre el mes anterior y hoy");
   }
 
   // ---------------------------------------------------------------- secciones

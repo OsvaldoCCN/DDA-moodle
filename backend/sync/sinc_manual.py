@@ -21,27 +21,15 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(
 logger = logging.getLogger(__name__)
 
 
-def _registrar_curso(cur, course_id: int) -> int:
-    raw = call_moodle_api("core_course_get_courses_by_field", field="id", value=course_id)
-    info = (raw or {}).get("courses", [{}])[0] if raw and raw.get("courses") else {}
-    cur.execute(
-        """INSERT INTO cursos (moodle_courseid, nombre_corto, nombre_completo)
-           VALUES (%s, %s, %s)
-           ON DUPLICATE KEY UPDATE nombre_corto = COALESCE(VALUES(nombre_corto), nombre_corto),
-             nombre_completo = COALESCE(VALUES(nombre_completo), nombre_completo)""",
-        (course_id, info.get("shortname"), info.get("fullname")),
-    )
-    cur.execute("SELECT id FROM cursos WHERE moodle_courseid = %s", (course_id,))
-    return cur.fetchone()["id"]
-
-
 def _registrar_estudiante(cur, usuario: dict, curso_local_id: int):
     moodle_userid = usuario["id"]
     email = (usuario.get("email") or f"sin_correo_{moodle_userid}@local").strip().lower()
+    nombre = (usuario.get("fullname") or " ".join(
+        x for x in (usuario.get("firstname"), usuario.get("lastname")) if x)).strip() or None
     cur.execute(
-        """INSERT INTO estudiantes (moodle_userid, email, anon_id) VALUES (%s, %s, %s)
-           ON DUPLICATE KEY UPDATE email = VALUES(email)""",
-        (moodle_userid, email, f"usr-{uuid.uuid4().hex[:8]}"),
+        """INSERT INTO estudiantes (moodle_userid, nombre, email, anon_id) VALUES (%s, %s, %s, %s)
+           ON DUPLICATE KEY UPDATE email = VALUES(email), nombre = COALESCE(VALUES(nombre), nombre)""",
+        (moodle_userid, nombre, email, f"usr-{uuid.uuid4().hex[:8]}"),
     )
     cur.execute("SELECT id, moodle_userid, anon_id FROM estudiantes WHERE moodle_userid = %s", (moodle_userid,))
     est = cur.fetchone()
@@ -60,7 +48,7 @@ def registrar_y_sincronizar_curso(course_id: int) -> None:
     con = conexion_directa()
     cur = con.cursor(dictionary=True)
     try:
-        curso_local_id = _registrar_curso(cur, course_id)
+        curso_local_id = comun.registrar_curso(cur, course_id)
         quizzes, scorms = comun.obtener_actividades(course_id)
         mapa = comun.sincronizar_secciones(cur, course_id)
         comun.guardar_catalogo(cur, course_id, quizzes, scorms, mapa)

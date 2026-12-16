@@ -3,7 +3,7 @@
   var T = window.THEME;
 
   var FASES = { planificacion: "Planeación", monitoreo: "Ejecución", reflexion: "Autorreflexión" };
-  var courseId = null, cursos = [], data = null, scormSel = null;
+  var courseId = null, cursos = [], data = null, scormSel = null, nombreEstudiante = null;
   var chartEvol = null, chartTiempo = null, chatSessionId = null;
 
   // ---------------------------------------------------------------- utilidades
@@ -61,6 +61,12 @@
     var r = mapa[e] || [estado || "—", false];
     return { texto: r[0], done: r[1] };
   }
+  // Puntaje de cuestionario con el mismo formato que los aciertos de SCORM (2 / 4);
+  // conserva un decimal solo si hay puntaje parcial (2,5 / 4)
+  function fmtPuntos(n) {
+    n = Number(n) || 0;
+    return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(".", ",");
+  }
   function lastBy(arr, key) {
     var m = {};
     arr.forEach(function (a) { if (!m[a[key]] || a.intento >= m[a[key]].intento) m[a[key]] = a; });
@@ -75,7 +81,7 @@
     $("progressPct").textContent = p;
     $("ringFill").setAttribute("stroke-dasharray", p + " 100");
     $("progressSub").innerHTML = "<strong>" + done + " de " + all + "</strong> actividades · " +
-      r.scorm_completados + "/" + r.scorm_total + " material · " + r.quizzes_completados + "/" + r.quizzes_total + " cuestionarios";
+      r.scorm_completados + "/" + r.scorm_total + " SCORMs · " + r.quizzes_completados + "/" + r.quizzes_total + " cuestionarios";
   }
 
   function renderHero(prog) {
@@ -107,7 +113,7 @@
       groups[key].att[intento] = { pct: p, raw: raw };
     }
     data.intentos_scorm.forEach(function (a) { var m = metrics(a.results); put("s" + a.scorm_id, a.nombre, a.intento, m.pct, m.ok + "/" + m.total + " aciertos"); });
-    data.intentos_quiz.forEach(function (a) { put("q" + a.quiz_id, a.nombre, a.intento, quizPct(a), a.nota.toFixed(1) + " / " + a.nota_maxima.toFixed(1)); });
+    data.intentos_quiz.forEach(function (a) { put("q" + a.quiz_id, a.nombre, a.intento, quizPct(a), fmtPuntos(a.nota) + "/" + fmtPuntos(a.nota_maxima) + " aciertos"); });
     var items = order.map(function (k) { return groups[k]; });
     var maxInt = Math.min(5, items.reduce(function (m, g) { return Math.max(m, Math.max.apply(null, Object.keys(g.att).map(Number))); }, 1));
     var datasets = [];
@@ -184,7 +190,7 @@
     var thead = $("matrix-head"), tbody = $("matrix-body"), sel = $("scorm-select");
     if (!ids.length) {
       sel.hidden = true; thead.innerHTML = "";
-      tbody.innerHTML = '<tr><td class="empty">Aún no hay intentos en material interactivo.</td></tr>';
+      tbody.innerHTML = '<tr><td class="empty">Aún no hay intentos en SCORMs.</td></tr>';
       return;
     }
     sel.hidden = false;
@@ -218,29 +224,15 @@
     }).join("");
   }
 
-  // ---------------------------------------------------------------- unidades
-  function renderUnits() {
-    var units = (data.scorm_por_unidad || []).filter(function (u) { return (u.scorms || []).length; });
-    if (!units.length) { $("units-dots").innerHTML = '<p class="empty">Aún no hay secciones con material interactivo.</p>'; return; }
-    var etiqueta = { completado: "Completado", en_progreso: "En progreso", pendiente: "Pendiente" };
-    var clase = { completado: "done", en_progreso: "progress", pendiente: "pending" };
-    $("units-dots").innerHTML = units.map(function (u) {
-      return '<div class="unit-row"><div class="unit-name" title="' + esc(u.unidad) + '">' + esc(u.unidad) + "</div>" +
-        '<div class="unit-dots">' + u.scorms.map(function (s) {
-          return '<i class="dot ' + clase[s.estado] + '" title="' + esc(s.nombre + " · " + etiqueta[s.estado]) + '"></i>';
-        }).join("") + '</div><div class="unit-count num">' + u.completados + " / " + u.total + "</div></div>";
-    }).join("");
-  }
-
   // ---------------------------------------------------------------- bitácora
   function renderLog() {
     var rows = data.intentos_scorm.map(function (a) {
       var m = metrics(a.results);
-      return { fecha: a.fecha, tipo: "Material", actividad: a.nombre, intento: a.intento, estado: a.estado,
+      return { fecha: a.fecha, tipo: "SCORM", actividad: a.nombre, intento: a.intento, estado: a.estado,
         resultado: m.total ? m.ok + " / " + m.total + " aciertos (" + m.pct + "%)" : "Sin preguntas respondidas", tiempo: fmtTiempo(a.segundos) };
     }).concat(data.intentos_quiz.map(function (a) {
       return { fecha: a.fecha, tipo: "Cuestionario", actividad: a.nombre, intento: a.intento, estado: a.estado,
-        resultado: a.nota.toFixed(1).replace(".", ",") + " / " + a.nota_maxima.toFixed(1).replace(".", ",") + " (" + quizPct(a) + "%)", tiempo: fmtTiempo(a.minutos * 60) };
+        resultado: fmtPuntos(a.nota) + " / " + fmtPuntos(a.nota_maxima) + " aciertos (" + quizPct(a) + "%)", tiempo: fmtTiempo(a.minutos * 60) };
     }));
     rows.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
     $("log-body").innerHTML = rows.length ? rows.map(function (r) {
@@ -318,10 +310,10 @@
     data.intentos_scorm = data.intentos_scorm || [];
     data.intentos_quiz = data.intentos_quiz || [];
     var prog = res[1];
-    $("who").textContent = data.estudiante.anon_id;
+    $("who").textContent = nombreEstudiante || "Estudiante";
     renderHero(prog);
     Progreso.render(prog);
-    renderAvance(); renderCharts(); renderMatrix(); renderUnits(); renderLog();
+    renderAvance(); renderCharts(); renderMatrix(); renderLog();
   }
 
   // ---------------------------------------------------------------- eventos
@@ -344,6 +336,7 @@
     try {
       var me = await API.me();
       cursos = me.cursos || [];
+      nombreEstudiante = me.estudiante && me.estudiante.nombre;
       if (!cursos.length) throw Object.assign(new Error("No tienes cursos asociados en el Diario de Aprendizaje."), { status: 403 });
       var guardado = Number(SESSION.courseId());
       courseId = cursos.some(function (c) { return c.course_id === guardado; }) ? guardado : cursos[0].course_id;

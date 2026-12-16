@@ -26,7 +26,7 @@
     <div class="topbar-actions">
       <label class="sr-only" for="courseSelect">Curso</label>
       <select id="courseSelect" class="topbar-select" hidden></select>
-      <span class="topbar-user num" id="who" title="Tu identificador anónimo"></span>
+      <span class="topbar-user num" id="who"></span>
       <button class="topbar-btn" id="logout" type="button">Cerrar sesión</button>
     </div>
   </header>
@@ -91,20 +91,13 @@
         <div class="card-head">
           <div>
             <h2 id="hConstancia">Constancia</h2>
-            <p class="card-legend">Cada cuadro es un día. Más intenso = más minutos de estudio registrados.</p>
+            <p class="card-legend">Mes anterior, actual y siguiente. Cada cuadro es un día: más intenso = más minutos de estudio.</p>
           </div>
           <div class="heat-legend" aria-hidden="true">
             <span>Menos</span><i class="h0"></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i><span>Más</span>
           </div>
         </div>
-        <div class="consistency">
-          <div class="heatmap-wrap" id="heatmap" role="img" aria-label="Calendario de actividad diaria"></div>
-          <div class="weekly">
-            <p class="eyebrow">Minutos por semana</p>
-            <div class="weekly-bars" id="weeklyBars"></div>
-            <p class="weekly-goal"><i></i> Meta semanal</p>
-          </div>
-        </div>
+        <div class="heatmap-wrap" id="heatmap" role="img" aria-label="Calendario de actividad diaria"></div>
       </section>
 
       <!-- Secciones completadas -->
@@ -112,7 +105,7 @@
         <div class="card-head">
           <div>
             <h2 id="hSecciones">Secciones del curso</h2>
-            <p class="card-legend">Una sección se completa al terminar todo su material interactivo y sus cuestionarios.</p>
+            <p class="card-legend">Una sección se completa al terminar todos sus SCORMs y cuestionarios.</p>
           </div>
           <span class="pill primary num" id="skillsCount">0 / 0</span>
         </div>
@@ -127,33 +120,22 @@
           <div class="canvas-wrap"><canvas id="chart-evolucion"></canvas></div>
         </article>
         <article class="card">
-          <div class="card-head"><div><h3>Tiempo por actividad</h3><p class="card-legend">Relleno: material interactivo · Contorno: cuestionario</p></div></div>
+          <div class="card-head"><div><h3>Tiempo por actividad</h3><p class="card-legend">Relleno: SCORM · Contorno: cuestionario</p></div></div>
           <div class="canvas-wrap"><canvas id="chart-tiempo"></canvas></div>
         </article>
       </section>
 
-      <section class="grid-2">
-        <article class="card">
+      <section class="card">
           <div class="card-head">
-            <div><h3>Preguntas por intento</h3><p class="card-legend">Aciertos y errores en el material interactivo</p></div>
+            <div><h3>Preguntas por intento</h3><p class="card-legend">Aciertos y errores en cada SCORM</p></div>
             <label class="sr-only" for="scorm-select">Recurso</label>
             <select id="scorm-select" class="input input-sm"></select>
           </div>
           <div class="table-wrap"><table><thead id="matrix-head"></thead><tbody id="matrix-body"></tbody></table></div>
-        </article>
-        <article class="card">
-          <div class="card-head">
-            <div><h3>Material interactivo por unidad</h3><p class="card-legend">Cada punto es un módulo del curso</p></div>
-            <div class="unit-legend">
-              <span><i class="dot done"></i>Completado</span><span><i class="dot progress"></i>En progreso</span><span><i class="dot pending"></i>Pendiente</span>
-            </div>
-          </div>
-          <div id="units-dots" class="units"></div>
-        </article>
       </section>
 
       <section class="card">
-        <div class="card-head"><div><h3>Bitácora de intentos</h3><p class="card-legend">Material interactivo y cuestionarios, del más reciente al más antiguo</p></div></div>
+        <div class="card-head"><div><h3>Bitácora de intentos</h3><p class="card-legend">SCORMs y cuestionarios, del más reciente al más antiguo</p></div></div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Fecha</th><th>Tipo</th><th>Actividad</th><th>Intento</th><th>Estado</th><th>Resultado</th><th>Tiempo</th></tr></thead>

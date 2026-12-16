@@ -158,3 +158,21 @@ def sincronizar_estudiante(cursor, est: Dict[str, Any], course_id: int, quizzes,
                                   quiz.get("puntaje_maximo"))
     for scorm in scorms:
         sincronizar_tracking_scorm(cursor, est["moodle_userid"], est["id"], course_id, scorm["scorm_id"])
+
+
+def registrar_curso(cur, course_id: int) -> int:
+    """Crea o actualiza el curso con su nombre en Moodle y devuelve su id local."""
+    raw = call_moodle_api("core_course_get_courses_by_field", field="id", value=course_id)
+    cursos = (raw or {}).get("courses") or []
+    info = cursos[0] if cursos else {}
+    if not info:
+        logger.warning("Moodle no devolvió el nombre del curso %s (¿falta core_course_get_courses_by_field en el token?)", course_id)
+    cur.execute(
+        """INSERT INTO cursos (moodle_courseid, nombre_corto, nombre_completo)
+           VALUES (%s, %s, %s)
+           ON DUPLICATE KEY UPDATE nombre_corto = COALESCE(VALUES(nombre_corto), nombre_corto),
+             nombre_completo = COALESCE(VALUES(nombre_completo), nombre_completo)""",
+        (course_id, info.get("shortname"), info.get("fullname")),
+    )
+    cur.execute("SELECT id FROM cursos WHERE moodle_courseid = %s", (course_id,))
+    return cur.fetchone()["id"]
