@@ -1,6 +1,6 @@
 import json
-from moodle_client import call_moodle_api
-from moodle_parser import MoodleSRLParser
+from sync.moodle_client import call_moodle_api
+from sync.moodle_parser import MoodleSRLParser
 
 ID_ALUMNO = 3
 ID_SCORM = 1 

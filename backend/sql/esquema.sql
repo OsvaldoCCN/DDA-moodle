@@ -122,3 +122,13 @@ CREATE TABLE IF NOT EXISTS resumen_lad_estudiante (
     FOREIGN KEY (estudiante_id) REFERENCES estudiantes(id) ON DELETE CASCADE,
     UNIQUE KEY unique_estudiante_curso (estudiante_id, moodle_courseid)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 9. Credenciales de acceso al Diario de Aprendizaje (ver migracion_auth.sql)
+CREATE TABLE IF NOT EXISTS credenciales_estudiante (
+    estudiante_id INT PRIMARY KEY,
+    password_hash VARCHAR(255) NOT NULL,
+    debe_cambiar TINYINT(1) NOT NULL DEFAULT 0,
+    creado_en DATETIME DEFAULT CURRENT_TIMESTAMP,
+    actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (estudiante_id) REFERENCES estudiantes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
