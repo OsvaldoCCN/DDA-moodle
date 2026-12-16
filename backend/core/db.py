@@ -74,11 +74,14 @@ def conexion() -> Iterator[Any]:
         raise DatabaseError("Base de datos no disponible") from e
     try:
         yield con
-    except Exception:
+    except Exception as e:
         try:
             con.rollback()
         except mysql.connector.Error:
             pass
+        if isinstance(e, mysql.connector.Error):
+            logger.exception("Error de base de datos")
+            raise DatabaseError("Error de base de datos") from e
         raise
     finally:
         con.close()  # en un pool, close() devuelve la conexión al pool

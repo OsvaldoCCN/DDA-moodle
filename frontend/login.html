@@ -7,36 +7,76 @@
   <title>Ingresar · Diario de Aprendizaje</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet"
-    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700&family=Roboto:wght@400;500&display=swap">
+  <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/base.css">
   <link rel="stylesheet" href="css/login.css">
 </head>
 
 <body>
+  <main class="auth">
+    <section class="auth-brand" aria-hidden="true">
+      <div class="auth-brand-inner">
+        <p class="eyebrow">Facultad de Ciencias de la Ingeniería</p>
+        <h1>Diario de<br>Aprendizaje</h1>
+        <p class="auth-lead">Planifica, monitorea y reflexiona sobre tu estudio, semana a semana.</p>
+        <ol class="auth-phases">
+          <li><span>1</span>Planeación</li>
+          <li><span>2</span>Ejecución</li>
+          <li><span>3</span>Autorreflexión</li>
+        </ol>
+        <div class="auth-grid">
+          <i></i><i class="l2"></i><i class="l1"></i><i class="l3"></i><i class="l4"></i><i class="l2"></i><i></i>
+          <i class="l1"></i><i class="l3"></i><i></i><i class="l2"></i><i class="l4"></i><i class="l3"></i><i class="l1"></i>
+          <i class="l2"></i><i></i><i class="l4"></i><i class="l3"></i><i class="l2"></i><i class="l1"></i><i class="l4"></i>
+        </div>
+      </div>
+    </section>
 
-  <main id="login">
-    <form class="login-box" id="loginForm" autocomplete="off">
-      <div class="stack">
-        <h1>Diario de aprendizaje</h1>
-        <p>Revisa tu avance en el curso y conversa con tu tutor.</p>
-      </div>
-      <div class="field">
-        <label for="uid" class="label">ID de estudiante</label>
-        <input id="uid" inputmode="numeric" placeholder="Ej: 3" maxlength="12" required>
-      </div>
-      <div class="field">
-        <label for="cid" class="label">ID de curso (Moodle)</label>
-        <input id="cid" inputmode="numeric" placeholder="Ej: 3" value="5" maxlength="12" required>
-        <p class="err" id="err" role="alert"></p>
-      </div>
-      <button class="btn" id="loginBtn" type="submit">Ingresar</button>
-    </form>
+    <section class="auth-form-wrap">
+      <!-- Paso 1: ingreso -->
+      <form class="auth-card" id="loginForm" autocomplete="on" novalidate>
+        <header>
+          <h2>Ingresa a tu diario</h2>
+          <p class="muted">Usa el correo con el que estás inscrito en el curso de Siveduc.</p>
+        </header>
+        <div class="field">
+          <label for="email">Correo institucional</label>
+          <input class="input" id="email" type="email" autocomplete="username" placeholder="nombre.apellido@alumnos.uach.cl" required>
+        </div>
+        <div class="field">
+          <label for="password">Contraseña</label>
+          <input class="input" id="password" type="password" autocomplete="current-password" required>
+          <p class="hint">¿Primer ingreso? Tu contraseña es tu correo hasta antes de la «@».</p>
+        </div>
+        <p class="alert" id="loginErr" role="alert"></p>
+        <button class="btn" id="loginBtn" type="submit">Ingresar</button>
+      </form>
+
+      <!-- Paso 2: cambio de contraseña obligatorio -->
+      <form class="auth-card" id="changeForm" autocomplete="off" novalidate hidden>
+        <header>
+          <h2>Crea tu contraseña</h2>
+          <p class="muted">Por seguridad, cambia la contraseña inicial antes de continuar.</p>
+        </header>
+        <div class="field">
+          <label for="newPass">Nueva contraseña</label>
+          <input class="input" id="newPass" type="password" autocomplete="new-password" required minlength="8">
+          <p class="hint">Mínimo 8 caracteres, combinando letras y números.</p>
+        </div>
+        <div class="field">
+          <label for="newPass2">Repite la nueva contraseña</label>
+          <input class="input" id="newPass2" type="password" autocomplete="new-password" required>
+        </div>
+        <p class="alert" id="changeErr" role="alert"></p>
+        <button class="btn" id="changeBtn" type="submit">Guardar y continuar</button>
+      </form>
+    </section>
   </main>
 
   <script src="js/config.js"></script>
-  <script src="js/api.js"></script>
   <script src="js/session.js"></script>
+  <script src="js/api.js"></script>
   <script src="js/login.js"></script>
 </body>
 

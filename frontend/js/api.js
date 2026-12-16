@@ -1,120 +1,152 @@
-// Capa de acceso a datos. app.js solo usa window.API; aquí se decide si es real o simulado.
-// Formatos de respuesta (iguales en modo real y mock):
-//   login  -> { id, anon_id }
-//   lad    -> { estudiante:{id,anon_id}, course_id,
-//               resumen:{promedio_quizzes, quizzes_completados, scorm_completados, scorm_iniciados, tiempo_total_min, nota_max},
-//               quizzes:[{quiz_id, nombre, intentos, mejor_nota, minutos, completado}],
-//               scorm:[{scorm_id, nombre, intentos, minutos, puntaje, aciertos, total, completado}] }
-//               intentos_scorm:[{scorm_id,nombre,intento,estado,segundos,key,pantalla,answers,results,fecha}],
-//               intentos_quiz:[{quiz_id,nombre,intento,estado,nota,nota_maxima,minutos,fecha}]
-//   metas  -> { meta_nota_porcentaje, meta_minutos_semanales }
-//   chat   -> { respuesta, fase, juez }
-//   historial -> [{ rol:"user"|"bot", texto, fase }]
+// Capa de acceso a datos. El resto del frontend solo usa window.API.
+// CONFIG.USE_MOCK decide si se llama a la API real (FastAPI) o a datos de ejemplo.
+//
+// Contrato (igual en modo real y de ejemplo) — ver docs/api.md:
+//   login(email, password)       -> { token, debe_cambiar_clave }
+//   cambiarClave(actual, nueva)  -> { token }
+//   me()                         -> { estudiante:{id, anon_id}, cursos:[{course_id, nombre_corto, nombre_completo}] }
+//   lad(courseId)                -> panel (resumen, quizzes, scorm, scorm_por_unidad, intentos_*)
+//   progreso(courseId)           -> { calendario, rachas, semana, secciones, cohorte }
+//   guardarMetas(courseId, nota, minutos)
+//   chat(courseId, mensaje, sessionId) -> { respuesta, fase, juez }
+//   historial(courseId)          -> [{ rol, texto, fase }]
 (function () {
   var C = window.CONFIG;
 
+  function ApiError(message, status) { var e = new Error(message); e.status = status; return e; }
+
   async function http(method, path, body) {
+    var headers = { "Content-Type": "application/json" };
+    var token = SESSION.token();
+    if (token) headers.Authorization = "Bearer " + token;
     var res = await fetch(C.API_URL + path, {
-      method: method,
-      headers: { "Content-Type": "application/json" },
-      body: body ? JSON.stringify(body) : undefined
+      method: method, headers: headers, body: body ? JSON.stringify(body) : undefined
     });
     if (!res.ok) {
       var detalle = "Error " + res.status;
-      try { detalle = (await res.json()).detail || detalle; } catch (e) {}
-      throw new Error(detalle);
+      try {
+        var j = await res.json();
+        if (typeof j.detail === "string") detalle = j.detail;
+        else if (Array.isArray(j.detail)) detalle = "Revisa los datos ingresados.";
+      } catch (e) { /* sin cuerpo JSON */ }
+      throw ApiError(detalle, res.status);
     }
     return res.json();
   }
 
+  var q = function (courseId) { return "?course_id=" + encodeURIComponent(courseId); };
+
   var real = {
-    login: function (id, courseId) { return http("POST", "/api/login", { estudiante_id: Number(id), course_id: Number(courseId) }); },
-    lad: function (id, courseId) { return http("GET", "/api/lad/" + id + "?course_id=" + encodeURIComponent(courseId)); },
-    guardarMetas: function (id, courseId, nota, minutos) { return http("PUT", "/api/metas", { estudiante_id: Number(id), course_id: Number(courseId), meta_nota_porcentaje: Number(nota), meta_minutos_semanales: Number(minutos) }); },
-    chat: function (id, courseId, mensaje, sessionId) { return http("POST", "/api/chat", { estudiante_id: Number(id), course_id: Number(courseId), mensaje: mensaje, session_id: sessionId || null }); },
-    historial: function (id, courseId) { return http("GET", "/api/chat/historial?estudiante_id=" + encodeURIComponent(id) + "&course_id=" + encodeURIComponent(courseId)); }
+    login: function (email, password) { return http("POST", "/api/auth/login", { email: email, password: password }); },
+    cambiarClave: function (actual, nueva) { return http("POST", "/api/auth/cambiar-clave", { clave_actual: actual, clave_nueva: nueva }); },
+    me: function () { return http("GET", "/api/me"); },
+    lad: function (courseId) { return http("GET", "/api/lad" + q(courseId)); },
+    progreso: function (courseId) { return http("GET", "/api/progreso" + q(courseId)); },
+    guardarMetas: function (courseId, nota, minutos) {
+      return http("PUT", "/api/metas", { course_id: Number(courseId), meta_nota_porcentaje: Number(nota), meta_minutos_semanales: Number(minutos) });
+    },
+    chat: function (courseId, mensaje, sessionId) {
+      return http("POST", "/api/chat", { course_id: Number(courseId), mensaje: mensaje, session_id: sessionId || null });
+    },
+    historial: function (courseId) { return http("GET", "/api/chat/historial" + q(courseId)); }
   };
 
-  // ---------- Modo de ejemplo (datos reproducibles a partir del ID) ----------
-  function rng(seed) { var s = seed * 9301 + 49297; return function () { s = (s * 9301 + 49297) % 233280; return s / 233280; }; }
+  // ---------------------------------------------------------------- modo de ejemplo
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
-  var cache = {};
+  function rng(seed) { var s = seed; return function () { s = (s * 9301 + 49297) % 233280; return s / 233280; }; }
+  function iso(d) { return d.toISOString().slice(0, 10); }
+  function lunes(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
 
-  // Datos de ejemplo con la misma forma que devuelve /api/lad (intentos por actividad).
-  function mockLad(id) {
-    if (cache[id]) return cache[id];
-    var sd = function (key, pantalla, ans, res) { return { key: key, pantalla: pantalla, answers: ans, results: res }; };
-    var scormI = [], quizI = [];
-    var S = function (sid, nom, n, est, seg, d, fecha) { scormI.push({ scorm_id: sid, nombre: nom, intento: n, estado: est, segundos: seg, key: d.key, pantalla: d.pantalla, answers: d.answers, results: d.results, fecha: fecha }); };
-    var Q = function (qid, nom, n, nota, max, min, fecha) { quizI.push({ quiz_id: qid, nombre: nom, intento: n, estado: "finished", nota: nota, nota_maxima: max, minutos: min, fecha: fecha }); };
-    var N70 = "SCORM 70 · Álgebra de derivadas", N72 = "SCORM 72 · Regla de la cadena";
-    var k70 = "oev-guia01-algebra-derivadas/5", k72 = "oev-guia02-regla-cadena/2";
-    if (Number(id) === 1) {
-      S(70, N70, 1, "incomplete", 60, sd(k70, "cierre", {}, {}), "2026-11-19 04:10:54");
-      Q(19, "Quiz 19 · Eval. formativa álgebra de derivadas", 1, 1.0, 4.0, 0.85, "2026-11-19 04:12:30");
-    } else {
-      S(70, N70, 1, "completed", 180, sd(k70, "cierre",
-        { "q-lineal": "resta-correcta", "q-constante": "constante-correcta", "q-producto": "leibniz-correcta", "q-cociente": "cociente-derivadas", "q-trig": "cociente-derivadas" },
-        { "q-lineal": true, "q-constante": true, "q-producto": true, "q-cociente": false, "q-trig": false }), "2026-11-19 04:00:53");
-      S(70, N70, 2, "completed", 80, sd(k70, "cierre",
-        { "q-lineal": "resta-correcta", "q-constante": "constante-correcta", "q-producto": "leibniz-correcta", "q-cociente": "division-correcta", "q-trig": "regla-division" },
-        { "q-lineal": true, "q-constante": true, "q-producto": true, "q-cociente": true, "q-trig": true }), "2026-11-19 04:04:20");
-      S(72, N72, 1, "completed", 240, sd(k72, "cierre",
-        { "q-cadena-u": "interna-correcta", "q-cadena-compuesta": "sin-derivada-interna", "q-cadena-trig": "cadena-trig-correcta", "q-cadena-exp": "sin-derivada-interna" },
-        { "q-cadena-u": true, "q-cadena-compuesta": false, "q-cadena-trig": true, "q-cadena-exp": false }), "2026-11-19 04:14:10");
-      S(72, N72, 2, "completed", 195, sd(k72, "cierre",
-        { "q-cadena-u": "interna-correcta", "q-cadena-compuesta": "sin-derivada-interna", "q-cadena-trig": "cadena-trig-correcta", "q-cadena-exp": "cadena-exp-correcta" },
-        { "q-cadena-u": true, "q-cadena-compuesta": false, "q-cadena-trig": true, "q-cadena-exp": true }), "2026-11-19 04:18:45");
-      Q(19, "Quiz 19 · Eval. formativa álgebra de derivadas", 1, 2.0, 4.0, 1.12, "2026-11-19 04:10:57");
-      Q(20, "Quiz 20 · Eval. formativa regla de la cadena", 1, 3.0, 5.0, 6.40, "2026-11-19 04:26:12");
-      Q(20, "Quiz 20 · Eval. formativa regla de la cadena", 2, 4.5, 5.0, 8.20, "2026-11-19 04:36:05");
-    }
-    // Agregación equivalente a la del backend
-    var scorm = {}, quizzes = {};
-    scormI.forEach(function (a) {
-      var s = scorm[a.scorm_id] || (scorm[a.scorm_id] = { scorm_id: a.scorm_id, nombre: a.nombre, intentos: 0, segundos: 0, puntaje: 0 });
-      var v = Object.keys(a.results).map(function (k) { return a.results[k]; });
-      s.intentos++; s.segundos += a.segundos; s.completado = a.estado === "completed";
-      s.aciertos = v.filter(Boolean).length; s.total = v.length;
+  var MOCK_METAS = { nota: 70, minutos: 90 };
+
+  function mockLad() {
+    var sd = function (r) { return { key: "guia", pantalla: "cierre", answers: {}, results: r }; };
+    var S = [], Q = [];
+    var addS = function (id, nom, n, est, seg, res, f) { var d = sd(res); S.push({ scorm_id: id, nombre: nom, intento: n, estado: est, segundos: seg, key: d.key, pantalla: d.pantalla, answers: d.answers, results: d.results, fecha: f }); };
+    addS(70, "Guía 1 · Álgebra de derivadas", 1, "completed", 640, { "q-lineal": true, "q-constante": true, "q-producto": true, "q-cociente": false, "q-trig": false }, "2026-11-19 10:00:53");
+    addS(70, "Guía 1 · Álgebra de derivadas", 2, "completed", 410, { "q-lineal": true, "q-constante": true, "q-producto": true, "q-cociente": true, "q-trig": true }, "2026-11-26 18:04:20");
+    addS(72, "Guía 2 · Regla de la cadena", 1, "completed", 905, { "q-cadena-u": true, "q-cadena-compuesta": false, "q-cadena-trig": true, "q-cadena-exp": false }, "2026-12-03 19:14:10");
+    addS(72, "Guía 2 · Regla de la cadena", 2, "incomplete", 380, { "q-cadena-u": true, "q-cadena-compuesta": false, "q-cadena-trig": true, "q-cadena-exp": true }, "2026-12-15 20:18:45");
+    Q.push({ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", intento: 1, estado: "finished", nota: 4.2, nota_maxima: 7, minutos: 14.5, fecha: "2026-11-27 11:12:30" });
+    Q.push({ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", intento: 2, estado: "finished", nota: 5.9, nota_maxima: 7, minutos: 11.2, fecha: "2026-12-04 16:26:12" });
+    var unidades = [
+      { n: 1, u: "Unidad 1 · Límites", t: 3, c: 3, p: 0 }, { n: 2, u: "Unidad 2 · Derivadas", t: 4, c: 1, p: 1 },
+      { n: 3, u: "Unidad 3 · Regla de la cadena", t: 3, c: 0, p: 1 }, { n: 4, u: "Unidad 4 · Aplicaciones", t: 4, c: 0, p: 0 }
+    ].map(function (x) {
+      var scorms = []; for (var i = 0; i < x.t; i++) scorms.push({ scorm_id: x.n * 10 + i, nombre: "Módulo " + x.n + "." + (i + 1), estado: i < x.c ? "completado" : (i < x.c + x.p ? "en_progreso" : "pendiente") });
+      return { seccion_numero: x.n, unidad: x.u, total: x.t, completados: x.c, en_progreso: x.p, pendientes: x.t - x.c - x.p, porcentaje: Math.round(x.c / x.t * 100), scorms: scorms };
     });
-    quizI.forEach(function (a) {
-      var q = quizzes[a.quiz_id] || (quizzes[a.quiz_id] = { quiz_id: a.quiz_id, nombre: a.nombre, intentos: 0, minutos: 0, mejor_nota: 0, completado: false });
-      q.intentos++; q.minutos += a.minutos; q.mejor_nota = Math.max(q.mejor_nota, a.nota); q.completado = true;
-    });
-    var scormL = Object.keys(scorm).map(function (k) { var s = scorm[k]; return { scorm_id: s.scorm_id, nombre: s.nombre, intentos: s.intentos, minutos: Math.round(s.segundos / 60), puntaje: 0, aciertos: s.aciertos, total: s.total, completado: s.completado }; });
-    var quizL = Object.keys(quizzes).map(function (k) { var q = quizzes[k]; return { quiz_id: q.quiz_id, nombre: q.nombre, intentos: q.intentos, mejor_nota: q.mejor_nota, minutos: Math.round(q.minutos), completado: q.completado }; });
-    var hechos = quizL.filter(function (q) { return q.completado; });
-    var prom = hechos.length ? hechos.reduce(function (a, q) { return a + q.mejor_nota; }, 0) / hechos.length : 0;
-    var sum = function (arr) { return arr.reduce(function (a, x) { return a + x.minutos; }, 0); };
-    var total = sum(scormL) + sum(quizL);
-    cache[id] = {
-      estudiante: { id: Number(id), anon_id: "EST-" + String(id).padStart(3, "0") },
-      course_id: 5,
-      resumen: { promedio_quizzes: Math.round(prom * 10) / 10, quizzes_completados: hechos.length, quizzes_total: quizL.length,
-        scorm_completados: scormL.filter(function (s) { return s.completado; }).length, scorm_iniciados: scormL.length,
-        tiempo_scorm_min: sum(scormL), tiempo_total_min: total, tiempo_semana_min: total, progreso: 0, riesgo: "medio",
-        nota_max: 7, meta_nota_porcentaje: 70, meta_minutos_semanales: 60 },
-      quizzes: quizL, scorm: scormL, intentos_scorm: scormI, intentos_quiz: quizI
+    return {
+      estudiante: { id: 1, anon_id: "usr-demo01" }, course_id: 5,
+      resumen: { promedio_quizzes: 5.9, quizzes_completados: 1, quizzes_total: 3, scorm_completados: 5, scorm_total: 14, scorm_iniciados: 7,
+        tiempo_scorm_min: 39, tiempo_quiz_min: 26, tiempo_total_min: 65, tiempo_semana_min: 6.3, progreso: 35, riesgo: "medio",
+        nota_max: 7, meta_nota_porcentaje: MOCK_METAS.nota, meta_minutos_semanales: MOCK_METAS.minutos },
+      quizzes: [{ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", mejor_nota: 5.9, nota_maxima: 7, intentos: 2, minutos: 26, completado: true, fecha_cierre: 0 }],
+      scorm: [], scorm_por_unidad: unidades, intentos_scorm: S, intentos_quiz: Q
     };
-    return cache[id];
   }
-  function mockReply(id, t) {
-    var d = mockLad(id), s = t.toLowerCase();
-    var hechos = d.quizzes.filter(function (q) { return q.completado; });
-    if (!hechos.length) hechos = [{ nombre: "cuestionario", mejor_nota: 0 }];
-    var peor = hechos.slice().sort(function (a, b) { return a.mejor_nota - b.mejor_nota; })[0];
-    var n = function (x) { return String(x).replace(".", ","); };
-    if (/nota|quiz|cuestionario|calific/.test(s)) return ["monitoreo", "Tu nota más baja fue en el " + peor.nombre + " (" + n(peor.mejor_nota) + "). ¿Qué crees que pasó ahí que no pasó en tu mejor cuestionario?"];
-    if (/scorm|tiempo|estudi|material/.test(s)) return ["monitoreo", "Llevas " + d.resumen.tiempo_total_min + " minutos entre material y cuestionarios. ¿Seguiste un plan o fuiste avanzando según el momento?"];
-    if (/meta|plan|organiz|objetivo/.test(s)) return ["planificacion", "Antes de proponerte algo, ¿qué te gustaría lograr esta semana y cómo sabrías que lo lograste?"];
-    if (/ayuda|dif[ií]cil|complic|error|equivoc/.test(s)) return ["reflexion", "Mirando tus resultados, ¿en qué preguntas del material interactivo te equivocaste más y qué cambiarías al estudiarlas?"];
-    return ["reflexion", "Interesante. ¿Qué dato de tu panel te llamó más la atención y por qué?"];
+
+  function mockProgreso() {
+    var r = rng(7), hoy = new Date(), cal = [], dias = {};
+    var inicio = lunes(new Date(hoy.getTime() - 125 * 864e5));
+    for (var d = new Date(inicio); d <= hoy; d.setDate(d.getDate() + 1)) {
+      var semanaVacia = Math.floor((hoy - d) / (7 * 864e5)) % 6 === 5;
+      var activo = !semanaVacia && r() < 0.34;
+      var min = activo ? Math.round(5 + r() * 70) : 0;
+      var nivel = !activo ? 0 : min >= 60 ? 4 : min >= 30 ? 3 : min >= 15 ? 2 : 1;
+      cal.push({ fecha: iso(d), intentos: activo ? 1 + Math.floor(r() * 3) : 0, minutos: min, nivel: nivel });
+      dias[iso(d)] = min;
+    }
+    var hist = [];
+    for (var k = 7; k >= 0; k--) {
+      var l = lunes(new Date(hoy.getTime() - k * 7 * 864e5)), m = 0, a = 0;
+      for (var i = 0; i < 7; i++) { var x = new Date(l); x.setDate(x.getDate() + i); var v = dias[iso(x)] || 0; m += v; if (v) a++; }
+      hist.push({ inicio: iso(l), minutos: m, intentos: a, dias_activos: a });
+    }
+    var act = hist[7], ant = hist[6];
+    return {
+      calendario: cal,
+      rachas: { actual: 4, maxima: 6, semana_actual_activa: act.minutos > 0, en_riesgo: act.minutos === 0, semanas_activas_total: 13 },
+      semana: { actual: act, anterior: ant, variacion_minutos: act.minutos - ant.minutos, meta_minutos: MOCK_METAS.minutos,
+        avance_meta_pct: Math.min(100, Math.round(act.minutos / MOCK_METAS.minutos * 100)), historial: hist },
+      secciones: { total: 4, completadas: 1, secciones: [
+        { seccion_numero: 1, nombre: "Unidad 1 · Límites", actividades: 4, completadas: 4, porcentaje: 100, completada: true, fecha_completada: "2026-11-28" },
+        { seccion_numero: 2, nombre: "Unidad 2 · Derivadas", actividades: 5, completadas: 2, porcentaje: 40, completada: false, fecha_completada: null },
+        { seccion_numero: 3, nombre: "Unidad 3 · Regla de la cadena", actividades: 4, completadas: 0, porcentaje: 0, completada: false, fecha_completada: null },
+        { seccion_numero: 4, nombre: "Unidad 4 · Aplicaciones", actividades: 4, completadas: 0, porcentaje: 0, completada: false, fecha_completada: null }
+      ] },
+      cohorte: { disponible: true, n_estudiantes: 28, mi_progreso: 35, promedio_companeros: 29.2, mediana_companeros: 27, diferencia_puntos: 5.8,
+        diferencia_relativa_pct: 20, tramo: "medio", pct_companeros_activos_semana: 61 }
+    };
   }
+
+  function mockReply(t) {
+    var s = t.toLowerCase();
+    if (/racha|semana|constan/.test(s)) return ["monitoreo", "Llevas **4 semanas seguidas** con actividad. ¿Qué te ha ayudado a mantener ese ritmo?"];
+    if (/nota|quiz|cuestionario/.test(s)) return ["monitoreo", "Subiste de 4,2 a 5,9 en la evaluación de derivadas. ¿Qué cambiaste entre un intento y otro?"];
+    if (/meta|plan|organiz/.test(s)) return ["planificacion", "Tu meta es de 90 minutos semanales. ¿En qué días de esta semana podrías reservar ese tiempo?"];
+    return ["reflexion", "¿Qué dato de tu panel te llamó más la atención y por qué?"];
+  }
+
   var mock = {
-    login: async function (id) { await sleep(250); return mockLad(id).estudiante; },
-    lad: async function (id) { await sleep(250); return mockLad(id); },
-    guardarMetas: async function (id, c, n, m) { await sleep(150); return { meta_nota_porcentaje: n, meta_minutos_semanales: m }; },
-    chat: async function (id, courseId, m) { await sleep(900); var r = mockReply(id, m); return { respuesta: r[1], fase: r[0], juez: "aprobado" }; },
+    login: async function (email, password) {
+      await sleep(300);
+      var local = String(email).split("@")[0].toLowerCase();
+      var cambiada = sessionStorage.getItem("mock_pass");
+      if (cambiada ? password !== cambiada : password.toLowerCase() !== local) throw ApiError("Correo o contraseña incorrectos.", 401);
+      return { token: "mock." + (cambiada ? "full" : "cambio"), debe_cambiar_clave: !cambiada };
+    },
+    cambiarClave: async function (actual, nueva) {
+      await sleep(250);
+      if (nueva.length < 8 || /^\d+$|^[a-zA-Z]+$/.test(nueva)) throw ApiError("Mínimo 8 caracteres, combinando letras y números.", 400);
+      sessionStorage.setItem("mock_pass", nueva);
+      return { token: "mock.full" };
+    },
+    me: async function () { await sleep(120); return { estudiante: { id: 1, anon_id: "usr-demo01" }, cursos: [{ course_id: 5, nombre_corto: "CALC-I", nombre_completo: "Cálculo I · Piloto" }] }; },
+    lad: async function () { await sleep(200); return mockLad(); },
+    progreso: async function () { await sleep(200); return mockProgreso(); },
+    guardarMetas: async function (c, n, m) { await sleep(150); MOCK_METAS = { nota: n, minutos: m }; return { meta_nota_porcentaje: n, meta_minutos_semanales: m }; },
+    chat: async function (c, m) { await sleep(700); var r = mockReply(m); return { respuesta: r[1], fase: r[0], juez: "aprobado" }; },
     historial: async function () { return []; }
   };
 
