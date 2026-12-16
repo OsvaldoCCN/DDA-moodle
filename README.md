@@ -1,0 +1,118 @@
+# Diario de Aprendizaje · Tutor SRL
+
+Plataforma web de apoyo al **Aprendizaje Autorregulado (SRL)** para estudiantes de primeros años de
+la Facultad de Ciencias de la Ingeniería (UACh). Combina:
+
+- **Panel de aprendizaje (LAD)** con métricas de actividad y progreso obtenidas de Moodle/Siveduc:
+  racha semanal, calendario de actividad, minutos de la semana frente a la meta, secciones completadas,
+  rendimiento por intento y una comparación **anónima** con el promedio del curso.
+- **Tutor socrático conversacional** (LangGraph + LLM) que acompaña las fases de Planeación,
+  Ejecución y Autorreflexión sin resolver tareas ni explicar materia.
+
+Forma parte de un proyecto de tesis; el piloto se ejecuta sobre cursos virtuales de Moodle.
+
+---
+
+## Arquitectura en una mirada
+
+```
+Moodle / Siveduc ──(Web Services REST)──► sync/ (cron) ──► MySQL (VPS)
+                                                            ▲      │
+                                    agent/ (LangGraph) ─────┘      │
+                                           ▲                       ▼
+Navegador ── frontend/ (HTML+JS) ──HTTP──► api/ (FastAPI) ◄── services/ (LAD, progreso, auth)
+```
+
+| Carpeta | Contenido |
+|---|---|
+| `backend/core/` | Configuración (`config.py`), pool MySQL (`db.py`), hash de contraseñas y tokens (`security.py`) |
+| `backend/services/` | Lógica de negocio: panel (`lad.py`), constancia/rachas/cohorte (`progreso.py`), autenticación (`auth.py`) |
+| `backend/api/` | API HTTP FastAPI (`main.py`) y dependencias de autenticación (`deps.py`); también sirve el frontend |
+| `backend/agent/` | Tutor socrático: grafo LangGraph, nodos, herramientas de consulta y cliente de consola |
+| `backend/sync/` | Sincronización con Moodle (`sinc_manual` para el registro inicial, `sincronizador` para el cron) |
+| `backend/sql/` | Esquema y migraciones MySQL |
+| `backend/scripts/` | Utilidades exploratorias (inspección de Moodle, descarga de paquetes SCORM) |
+| `backend/tests/` | Pruebas unitarias (pytest) |
+| `frontend/` | Interfaz web estática (sin framework): `login.html`, `panel.html`, `css/tokens.css` |
+| `docs/` | Documentación técnica |
+
+Más detalle en [docs/arquitectura.md](docs/arquitectura.md).
+
+## Requisitos
+
+- Python 3.11 o superior (desarrollado con 3.14)
+- Acceso a la base MySQL 8 del VPS (vía túnel SSH) o un MySQL local (`docker-compose.yml`)
+- Token de Web Services de Moodle con las funciones listadas en [docs/sincronizacion.md](docs/sincronizacion.md)
+- Clave de API de un proveedor compatible con OpenAI (OpenRouter) para el tutor
+
+## Puesta en marcha
+
+```bash
+# 1. Dependencias
+cd backend
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+# 2. Variables de entorno
+cp .env.example .env      # completa los valores (ver tabla abajo)
+
+# 3. Túnel a la base de datos del VPS (deja esta terminal abierta)
+ssh -N -L 3307:127.0.0.1:3306 <usuario>@<ip-del-vps>
+
+# 4. Esquema / migraciones (solo la primera vez; ver docs/base-de-datos.md)
+mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_auth.sql
+
+# 5. Servidor (API + frontend) en http://127.0.0.1:8000
+uvicorn api.main:app --reload --port 8000
+```
+
+Abre `http://127.0.0.1:8000`. Para ver la interfaz **sin backend**, usa `http://127.0.0.1:8000/login.html?demo=1`
+(o abre `frontend/login.html?demo=1` con cualquier servidor estático): cualquier correo sirve, con la parte
+antes de la `@` como contraseña inicial.
+
+### Otros comandos (desde `backend/`)
+
+| Acción | Comando |
+|---|---|
+| Registrar un curso y sus estudiantes desde Moodle | `python -m sync.sinc_manual --curso 5` |
+| Sincronización periódica (cron) | `python -m sync.sincronizador` |
+| Probar el tutor en consola | `python -m agent.cli --estudiante 3 --curso 5` |
+| Pruebas unitarias | `python -m pytest tests` |
+
+## Variables de entorno
+
+Todas se leen en `backend/core/config.py`. Plantilla completa: [`backend/.env.example`](backend/.env.example).
+
+| Variable | Descripción | Por defecto |
+|---|---|---|
+| `DB_HOST`, `DB_PORT` | MySQL; con el túnel: `127.0.0.1` y `3307` | `127.0.0.1`, `3306` |
+| `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Credenciales y base | — |
+| `DB_POOL_SIZE` | Conexiones del pool | `5` |
+| `MOODLE_URL`, `MOODLE_TOKEN` | Web Services de Moodle | — |
+| `CURSOS_ACTIVOS` | Cursos que sincroniza el cron (coma) | `5` |
+| `OPENROUTER_API_KEY`, `OPENROUTER_URL`, `OPENROUTER_MODEL` | LLM del tutor | — |
+| `AUTH_SECRET` | Secreto para firmar tokens (**obligatorio en el VPS**) | temporal |
+| `TOKEN_TTL_MIN` | Duración de la sesión (min) | `480` |
+| `PASSWORD_MIN_LEN` | Largo mínimo de contraseña | `8` |
+| `NOTA_MAX` | Escala de notas de los cuestionarios | `7` |
+| `COHORTE_MIN` | Mínimo de estudiantes para mostrar la comparación | `5` |
+| `CORS_ORIGINS` | Orígenes permitidos si el frontend se sirve aparte | localhost |
+
+> Los archivos `.env` **nunca** se versionan (`.gitignore`). Si un secreto llegó a git alguna vez, rótalo.
+
+## Inicio de sesión
+
+Los estudiantes ingresan con el **correo que tienen en Moodle**. En el primer ingreso la contraseña es
+la parte del correo antes de la `@`, y el sistema obliga a cambiarla antes de mostrar el panel.
+Detalles y modelo de seguridad en [docs/autenticacion.md](docs/autenticacion.md).
+
+## Documentación
+
+- [Arquitectura y flujo de datos](docs/arquitectura.md)
+- [API HTTP](docs/api.md)
+- [Autenticación y privacidad](docs/autenticacion.md)
+- [Base de datos y túnel SSH](docs/base-de-datos.md)
+- [Sincronización con Moodle](docs/sincronizacion.md)
+- [Frontend y sistema de diseño](docs/frontend.md)
+- [Decisiones de diseño (SRL, rachas, cohorte)](docs/decisiones.md)
+- [Guía de desarrollo](docs/desarrollo.md)
