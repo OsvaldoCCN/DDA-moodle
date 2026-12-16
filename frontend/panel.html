@@ -4,143 +4,159 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Panel de Autorregulación</title>
+  <title>Diario de Aprendizaje</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet"
-    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700&family=Roboto:wght@400;500&display=swap">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/base.css">
-  <link rel="stylesheet" href="css/panel.css?v=4">
+  <link rel="stylesheet" href="css/panel.css">
 </head>
 
 <body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span class="logo-mark" aria-hidden="true">DA</span>
+      <div>
+        <p class="topbar-title">Diario de Aprendizaje</p>
+        <p class="topbar-sub" id="courseName">Cargando curso…</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <label class="sr-only" for="courseSelect">Curso</label>
+      <select id="courseSelect" class="topbar-select" hidden></select>
+      <span class="topbar-user num" id="who" title="Tu identificador anónimo"></span>
+      <button class="topbar-btn" id="logout" type="button">Cerrar sesión</button>
+    </div>
+  </header>
 
-  <div id="app">
-    <main class="lad" aria-label="Panel de autorregulación">
-      <header class="topbar">
+  <div class="layout">
+    <main class="content" aria-label="Panel de autorregulación">
+
+      <section class="hero">
         <div>
-          <h2>Panel de Autorregulación</h2>
-          <div class="who"><span id="who" class="mono"></span></div>
+          <p class="eyebrow" id="weekLabel">Esta semana</p>
+          <h1 id="heroTitle">Tu progreso</h1>
         </div>
-        <div class="topbar-controls">
-          <button class="link" id="logout" type="button">Cerrar sesión</button>
-        </div>
-      </header>
+        <p class="hero-note" id="heroNote"></p>
+      </section>
 
-      <!-- Indicadores -->
-      <section class="kpis" aria-label="Indicadores clave de autorregulación">
-        <article class="kpi">
-          <div class="kpi-head">
-            <span class="label">Tiempo total invertido</span>
-          </div>
-          <div>
-            <b class="big" id="kpi-total-time">0 s</b>
-            <div><small id="kpi-attempts-summary">en 0 intentos registrados</small></div>
-          </div>
-          <div class="kpi-breakdown">
-            <div><span>Material interactivo</span><span class="val" id="kpi-scorm-time">0 s</span></div>
-            <div><span>Cuestionarios</span><span class="val" id="kpi-quiz-time">0 s</span></div>
-          </div>
+      <!-- KPIs principales -->
+      <section class="kpis" aria-label="Indicadores principales">
+        <article class="kpi kpi-streak" id="kpiStreak">
+          <div class="kpi-head"><span class="eyebrow">Racha semanal</span><span class="kpi-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M13.5 1.5s.9 3.2-1.6 6.1C9.6 10.3 8 11.9 8 14.6A4.9 4.9 0 0 0 12.9 19.5a5 5 0 0 0 5-5c0-3.8-2.6-5.7-2.6-5.7s.3 2.4-1.3 3.4c0 0 .9-5.3-.5-10.7ZM12 22.5c-4.6 0-8-3.2-8-7.7 0-2.7 1.2-4.6 2.6-6.1-.1 2 .6 3.6 1.9 4.5-.2 4.4 2.2 6.5 4.7 6.5 1.4 0 2.6-.5 3.5-1.3-.7 2.4-2.6 4.1-4.7 4.1Z"/></svg></span></div>
+          <div class="kpi-value"><b class="num" id="streakNow">0</b><span id="streakUnit">semanas</span></div>
+          <p class="kpi-sub" id="streakSub"></p>
+          <div class="streak-weeks" id="streakWeeks" aria-hidden="true"></div>
         </article>
 
         <article class="kpi">
-          <div class="kpi-head">
-            <span class="label">Avance del curso</span>
+          <div class="kpi-head"><span class="eyebrow">Esta semana</span>
+            <button class="btn-link kpi-edit" id="editGoal" type="button">Editar meta</button></div>
+          <div class="kpi-value"><b class="num" id="weekMin">0</b><span>min</span></div>
+          <div class="meter" role="progressbar" aria-label="Avance hacia la meta semanal" id="goalMeter" aria-valuemin="0" aria-valuemax="100"><span id="goalBar"></span></div>
+          <p class="kpi-sub" id="weekSub"></p>
+        </article>
+
+        <article class="kpi">
+          <div class="kpi-head"><span class="eyebrow">Avance del curso</span></div>
+          <div class="kpi-ring-row">
+            <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
+              <circle class="ring-track" cx="22" cy="22" r="18"></circle>
+              <circle class="ring-fill" id="ringFill" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="0 100"></circle>
+            </svg>
+            <div>
+              <div class="kpi-value"><b class="num" id="progressPct">0</b><span>%</span></div>
+              <p class="kpi-sub" id="progressSub"></p>
+            </div>
           </div>
-          <div>
-            <b class="big" id="kpi-avance">0 / 0</b>
-            <div><small id="kpi-avance-sub">actividades completadas</small></div>
+        </article>
+
+        <article class="kpi kpi-social" id="kpiSocial">
+          <div class="kpi-head"><span class="eyebrow">Tu curso</span><span class="pill" title="Solo se usan promedios anónimos del curso">Anónimo</span></div>
+          <p class="social-headline" id="socialHeadline">—</p>
+          <div class="social-bar" id="socialBar" aria-hidden="true">
+            <span class="social-track"></span>
+            <i class="social-avg" id="socialAvg"></i>
+            <i class="social-me" id="socialMe"></i>
           </div>
-          <div class="kpi-breakdown">
-            <div><span>Material interactivo</span><span class="val" id="kpi-avance-scorm">0 / 0</span></div>
-            <div><span>Cuestionarios</span><span class="val" id="kpi-avance-quiz">0 / 0</span></div>
-            <div><span>Progreso total</span><span class="val" id="kpi-avance-pct">0%</span></div>
-          </div>
+          <p class="kpi-sub" id="socialSub"></p>
         </article>
       </section>
 
-      <!-- Fila 1: Evolución y Tiempo por actividad -->
-      <section class="charts-grid" aria-label="Evolución y tiempo por actividad">
-        <article class="panel">
-          <div class="panel-head">
-            <div>
-              <h3>Evolución de rendimiento por intento</h3>
-              <div class="legend">Logro (%) por actividad e intento</div>
-            </div>
+      <!-- Constancia -->
+      <section class="card" aria-labelledby="hConstancia">
+        <div class="card-head">
+          <div>
+            <h2 id="hConstancia">Constancia</h2>
+            <p class="card-legend">Cada cuadro es un día. Más intenso = más minutos de estudio registrados.</p>
           </div>
+          <div class="heat-legend" aria-hidden="true">
+            <span>Menos</span><i class="h0"></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i><span>Más</span>
+          </div>
+        </div>
+        <div class="consistency">
+          <div class="heatmap-wrap" id="heatmap" role="img" aria-label="Calendario de actividad diaria"></div>
+          <div class="weekly">
+            <p class="eyebrow">Minutos por semana</p>
+            <div class="weekly-bars" id="weeklyBars"></div>
+            <p class="weekly-goal"><i></i> Meta semanal</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Secciones completadas -->
+      <section class="card" aria-labelledby="hSecciones">
+        <div class="card-head">
+          <div>
+            <h2 id="hSecciones">Secciones del curso</h2>
+            <p class="card-legend">Una sección se completa al terminar todo su material interactivo y sus cuestionarios.</p>
+          </div>
+          <span class="pill primary num" id="skillsCount">0 / 0</span>
+        </div>
+        <div class="skills" id="skills"></div>
+      </section>
+
+      <h2 class="section-title">Detalle de actividades</h2>
+
+      <section class="grid-2">
+        <article class="card">
+          <div class="card-head"><div><h3>Rendimiento por intento</h3><p class="card-legend">Logro (%) por actividad e intento</p></div></div>
           <div class="canvas-wrap"><canvas id="chart-evolucion"></canvas></div>
         </article>
-
-        <article class="panel">
-          <div class="panel-head">
-            <div>
-              <h3>Tiempo por actividad</h3>
-              <div class="legend">Tiempo acumulado. Relleno: material interactivo · Contorno: cuestionario</div>
-            </div>
-          </div>
+        <article class="card">
+          <div class="card-head"><div><h3>Tiempo por actividad</h3><p class="card-legend">Relleno: material interactivo · Contorno: cuestionario</p></div></div>
           <div class="canvas-wrap"><canvas id="chart-tiempo"></canvas></div>
         </article>
       </section>
 
-      <!-- Fila 2: Matriz de preguntas y Avance SCORM por unidad -->
-      <section class="charts-grid" aria-label="Matriz de preguntas y avance por unidad">
-        <article class="panel">
-          <div class="panel-head">
-            <div>
-              <h3>Matriz pregunta × intento</h3>
-              <div class="legend">Respuestas por intento en el material interactivo</div>
-            </div>
-            <div style="display:flex; align-items:center; gap:8px;">
-              <label for="scorm-select" class="label">Recurso:</label>
-              <select id="scorm-select" class="select-ctrl mono"></select>
-            </div>
+      <section class="grid-2">
+        <article class="card">
+          <div class="card-head">
+            <div><h3>Preguntas por intento</h3><p class="card-legend">Aciertos y errores en el material interactivo</p></div>
+            <label class="sr-only" for="scorm-select">Recurso</label>
+            <select id="scorm-select" class="input input-sm"></select>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead id="matrix-head"></thead>
-              <tbody id="matrix-body"></tbody>
-            </table>
-          </div>
+          <div class="table-wrap"><table><thead id="matrix-head"></thead><tbody id="matrix-body"></tbody></table></div>
         </article>
-
-        <article class="panel">
-          <div class="panel-head">
-            <div>
-              <h3>Avance de material interactivo por unidad</h3>
-              <div class="legend">Cada círculo representa un módulo SCORM en su sección del curso</div>
-            </div>
+        <article class="card">
+          <div class="card-head">
+            <div><h3>Material interactivo por unidad</h3><p class="card-legend">Cada punto es un módulo del curso</p></div>
             <div class="unit-legend">
-              <span><i class="scorm-dot done"></i> Completado</span>
-              <span><i class="scorm-dot progress"></i> En progreso</span>
-              <span><i class="scorm-dot pending"></i> Pendiente</span>
+              <span><i class="dot done"></i>Completado</span><span><i class="dot progress"></i>En progreso</span><span><i class="dot pending"></i>Pendiente</span>
             </div>
           </div>
-          <div id="units-dots" class="units-dots-list"></div>
+          <div id="units-dots" class="units"></div>
         </article>
       </section>
 
-      <!-- Bitácora -->
-      <section class="panel" aria-label="Bitácora cronológica de intentos">
-        <div class="panel-head">
-          <div>
-            <h3>Bitácora cronológica de intentos</h3>
-            <div class="legend">Material interactivo y cuestionarios, ordenados por fecha</div>
-          </div>
-        </div>
+      <section class="card">
+        <div class="card-head"><div><h3>Bitácora de intentos</h3><p class="card-legend">Material interactivo y cuestionarios, del más reciente al más antiguo</p></div></div>
         <div class="table-wrap">
           <table>
-            <thead>
-              <tr>
-                <th>Fecha</th>
-                <th>Tipo</th>
-                <th>Actividad</th>
-                <th>Intento</th>
-                <th>Estado</th>
-                <th>Resultado</th>
-                <th>Tiempo</th>
-              </tr>
-            </thead>
+            <thead><tr><th>Fecha</th><th>Tipo</th><th>Actividad</th><th>Intento</th><th>Estado</th><th>Resultado</th><th>Tiempo</th></tr></thead>
             <tbody id="log-body"></tbody>
           </table>
         </div>
@@ -149,23 +165,53 @@
 
     <aside class="chat" aria-label="Tutor socrático">
       <div class="chat-head">
+        <span class="chat-avatar" aria-hidden="true">T</span>
         <div>
-          <h3>Tutor socrático</h3>
-          <p>Diálogo guiado sobre tu avance en el curso</p>
+          <h2>Tutor socrático</h2>
+          <p>Te acompaña a planificar y reflexionar sobre tu avance</p>
         </div>
       </div>
       <div class="msgs" id="msgs" aria-live="polite"></div>
+      <div class="chips" id="chips">
+        <button type="button" class="chip">¿Cómo voy esta semana?</button>
+        <button type="button" class="chip">Ayúdame a planificar mi semana</button>
+        <button type="button" class="chip">¿En qué preguntas me equivoqué?</button>
+      </div>
       <form class="composer" id="composer" autocomplete="off">
-        <textarea id="msg" rows="1" placeholder="Escribe tu reflexión o duda..." aria-label="Mensaje"></textarea>
-        <button class="btn" id="sendBtn" type="submit">Enviar</button>
+        <textarea id="msg" rows="1" maxlength="2000" placeholder="Escribe tu reflexión o duda…" aria-label="Mensaje"></textarea>
+        <button class="btn" id="sendBtn" type="submit" aria-label="Enviar">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
+        </button>
       </form>
     </aside>
   </div>
 
+  <dialog id="goalDialog" class="dialog">
+    <form method="dialog" id="goalForm">
+      <h2>Tu meta de planificación</h2>
+      <p class="muted">Definir una meta concreta es el primer paso del aprendizaje autorregulado.</p>
+      <div class="field">
+        <label for="goalMinutes">Minutos de estudio por semana</label>
+        <input class="input" id="goalMinutes" type="number" min="10" max="1200" step="5" required>
+      </div>
+      <div class="field">
+        <label for="goalGrade">Logro esperado en cuestionarios (%)</label>
+        <input class="input" id="goalGrade" type="number" min="1" max="100" step="1" required>
+      </div>
+      <p class="alert" id="goalErr" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" value="cancel" type="button" id="goalCancel">Cancelar</button>
+        <button class="btn" type="submit" id="goalSave">Guardar meta</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="js/config.js"></script>
-  <script src="js/api.js?v=2"></script>
   <script src="js/session.js"></script>
-  <script src="js/panel.js?v=9"></script>
+  <script src="js/api.js"></script>
+  <script src="js/theme.js"></script>
+  <script src="js/progreso.js"></script>
+  <script src="js/panel.js"></script>
 </body>
 
 </html>

@@ -1,0 +1,112 @@
+/* ==========================================================================
+   Tokens de diseño · Diario de Aprendizaje
+   Fuente: Manual de marca Facultad de Ciencias de la Ingeniería (UACh)
+     - Colores institucionales: Pantone 320 C (#0097a6) y Orange 021 C (#dd5829)
+     - Paleta complementaria del manual (ver --brand-*)
+     - Tipografía: Montserrat Bold (encabezados) · Roboto Regular (párrafos)
+
+   Para ajustar el tema, modifica SOLO este archivo. El resto de las hojas de
+   estilo y los gráficos (JS) leen estas variables.
+   ========================================================================== */
+:root {
+  /* --- 1. Primitivos de marca (no usar directamente en componentes) --- */
+  --brand-teal: #0097a6;        /* Pantone 320 C · color principal */
+  --brand-orange: #dd5829;      /* Orange 021 C · acento */
+  --brand-navy: #2a4451;
+  --brand-slate: #516e80;
+  --brand-blue: #006699;
+  --brand-sky: #68abc2;
+  --brand-ice: #ebf7fc;
+  --brand-sand: #dbd5d0;
+  --brand-amber: #e3994c;
+  --brand-plum: #954f72;
+  --brand-lime: #aebe4c;
+  --brand-sage: #9ec089;
+
+  /* --- 2. Tokens semánticos --- */
+  --color-bg: #f5f8f9;
+  --color-surface: #ffffff;
+  --color-surface-alt: var(--brand-ice);
+  --color-surface-sunken: #eef2f4;
+  --color-ink: #1f333d;                 /* texto principal (navy oscurecido, AA sobre blanco) */
+  --color-ink-soft: var(--brand-slate); /* texto secundario */
+  --color-ink-muted: #7d909b;
+  --color-line: #e1e7ea;
+  --color-line-strong: var(--brand-sand);
+
+  --color-primary: var(--brand-teal);
+  --color-primary-strong: #007a87;      /* hover / texto turquesa sobre blanco (AA) */
+  --color-primary-soft: color-mix(in srgb, var(--brand-teal) 12%, white);
+  --color-on-primary: #ffffff;
+
+  --color-accent: var(--brand-orange);
+  --color-accent-soft: color-mix(in srgb, var(--brand-orange) 12%, white);
+  --color-header: var(--brand-navy);
+  --color-on-header: #ffffff;
+
+  --color-success: #4f8a3c;             /* derivado de --brand-sage para contraste */
+  --color-success-soft: color-mix(in srgb, var(--brand-sage) 28%, white);
+  --color-warning: #b86a1d;             /* derivado de --brand-amber */
+  --color-warning-soft: color-mix(in srgb, var(--brand-amber) 20%, white);
+  --color-danger: #b8461f;
+  --color-danger-soft: color-mix(in srgb, var(--brand-orange) 14%, white);
+  --color-info: var(--brand-blue);
+
+  /* Mapa de calor de actividad (0 = sin actividad … 4 = alta) */
+  --heat-0: #e8edf0;
+  --heat-1: color-mix(in srgb, var(--brand-teal) 25%, white);
+  --heat-2: color-mix(in srgb, var(--brand-teal) 50%, white);
+  --heat-3: color-mix(in srgb, var(--brand-teal) 78%, white);
+  --heat-4: #007a87;
+
+  /* Paleta categórica para gráficos (en orden de uso) */
+  --chart-1: var(--brand-teal);
+  --chart-2: var(--brand-orange);
+  --chart-3: var(--brand-blue);
+  --chart-4: var(--brand-amber);
+  --chart-5: var(--brand-plum);
+  --chart-6: var(--brand-lime);
+  --chart-grid: #e6ecef;
+
+  /* --- 3. Tipografía --- */
+  --font-heading: "Montserrat", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Roboto", "Segoe UI", system-ui, sans-serif;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-bold: 700;
+
+  --fs-xs: 0.75rem;    /* 12 */
+  --fs-sm: 0.8125rem;  /* 13 */
+  --fs-base: 0.9375rem;/* 15 */
+  --fs-md: 1.0625rem;  /* 17 */
+  --fs-lg: 1.25rem;    /* 20 */
+  --fs-xl: 1.625rem;   /* 26 */
+  --fs-2xl: 2.25rem;   /* 36 */
+  --lh-tight: 1.15;
+  --lh-base: 1.55;
+
+  /* --- 4. Espaciado, radios, sombras --- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  --shadow-sm: 0 1px 2px rgba(31, 51, 61, 0.06);
+  --shadow-md: 0 1px 2px rgba(31, 51, 61, 0.05), 0 6px 18px rgba(31, 51, 61, 0.06);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--brand-teal) 35%, transparent);
+
+  --header-h: 60px;
+  --chat-w: 380px;
+  --content-max: 1480px;
+
+  color-scheme: light;
+}

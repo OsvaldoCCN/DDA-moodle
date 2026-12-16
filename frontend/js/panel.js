@@ -1,157 +1,104 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
+  var T = window.THEME;
 
-  var FASES = [
-    { k: "planificacion", n: "Planeación" },
-    { k: "monitoreo", n: "Ejecución" },
-    { k: "reflexion", n: "Autorreflexión" }
-  ];
-  var THEME = {
-    bg: "#121A21", ink: "#E6EBEE", accent: "#B8923A",
-    inkSoft: "rgba(230, 235, 238, 0.62)", line: "rgba(230, 235, 238, 0.16)",
-    mono: '"IBM Plex Mono", ui-monospace, monospace', body: '"IBM Plex Sans", system-ui, sans-serif'
-  };
+  var FASES = { planificacion: "Planeación", monitoreo: "Ejecución", reflexion: "Autorreflexión" };
+  var courseId = null, cursos = [], data = null, scormSel = null;
+  var chartEvol = null, chartTiempo = null, chatSessionId = null;
 
-  var estId = null, courseId = null;
-  var data = null, scormSel = null;
-  var chartEvol = null, chartTiempo = null;
-
-  // ---------- Utilidades ----------
+  // ---------------------------------------------------------------- utilidades
   function esc(x) {
     return String(x == null ? "" : x).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
-
+  // Formato mínimo de las respuestas del tutor: **negrita**, `código` y viñetas
   function rich(x) {
-    var lines = esc(x).split("\n");
     var html = [], inList = false;
-    lines.forEach(function (line) {
-      var trimmed = line.trim();
-      var bullet = /^[-*•]\s+(.+)/.exec(trimmed);
-      var fmt = function (s) {
-        return s
-          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-          .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>');
-      };
-      if (bullet) {
-        if (!inList) { html.push('<ul class="chat-list">'); inList = true; }
-        html.push("<li>" + fmt(bullet[1]) + "</li>");
-      } else {
-        if (inList) { html.push("</ul>"); inList = false; }
-        if (trimmed === "") html.push("<br>");
-        else html.push("<span>" + fmt(line) + "</span><br>");
-      }
+    var fmt = function (s) { return s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>"); };
+    esc(x).split("\n").forEach(function (line) {
+      var t = line.trim(), b = /^[-*•]\s+(.+)/.exec(t);
+      if (b) { if (!inList) { html.push("<ul>"); inList = true; } html.push("<li>" + fmt(b[1]) + "</li>"); return; }
+      if (inList) { html.push("</ul>"); inList = false; }
+      html.push(t ? fmt(line) + "<br>" : "<br>");
     });
     if (inList) html.push("</ul>");
     return html.join("").replace(/(<br>)+$/, "");
   }
-
-  function nombreFase(k) {
-    var f = FASES.filter(function (x) { return x.k === k; })[0];
-    return f ? f.n : "";
-  }
-
   function pct(n, d) { return d > 0 ? Math.round(n / d * 100) : 0; }
-
-  // Formato unificado de tiempo: <60s -> segundos; <3600s -> u.d min; >=3600s -> u.d h
-  function fmtTiempo(segundos) {
-    var s = Math.max(0, Number(segundos) || 0);
+  function fmtTiempo(seg) {
+    var s = Math.max(0, Number(seg) || 0);
     if (s < 60) return Math.round(s) + " s";
-    if (s < 3600) return (s / 60).toFixed(1) + " min";
-    return (s / 3600).toFixed(1) + " h";
+    if (s < 3600) return (s / 60).toFixed(1).replace(".", ",") + " min";
+    return (s / 3600).toFixed(1).replace(".", ",") + " h";
   }
-
-  // Divide nombres largos en varias líneas por palabras completas para etiquetas limpias en Chart.js
-  function wrapLabel(str, maxLen) {
-    var clean = String(str || "").trim();
-    if (!clean) return "";
-    var words = clean.split(/\s+/);
+  function wrapLabel(str, max) {
     var lines = [], cur = "";
-    words.forEach(function (w) {
-      if (!cur) { cur = w; }
-      else if ((cur + " " + w).length <= maxLen) { cur += " " + w; }
-      else { lines.push(cur); cur = w; }
+    String(str || "").trim().split(/\s+/).forEach(function (w) {
+      if (!cur) cur = w; else if ((cur + " " + w).length <= max) cur += " " + w; else { lines.push(cur); cur = w; }
     });
     if (cur) lines.push(cur);
     return lines.length > 1 ? lines : (lines[0] || "");
   }
-
   function metrics(results) {
     var v = Object.keys(results || {}).map(function (k) { return results[k]; });
     var ok = v.filter(function (x) { return x === true; }).length;
     return { ok: ok, total: v.length, pct: pct(ok, v.length) };
   }
-
   function fechaHtml(f) {
     var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(f || "");
-    if (!m) return esc(f);
+    if (!m) return esc(f || "—");
     return '<div class="date-cell"><b>' + m[3] + "/" + m[2] + "/" + m[1].slice(2) + "</b><span>" + m[4] + ":" + m[5] + "</span></div>";
   }
-
   function quizPct(a) { return a.nota_maxima > 0 ? Math.round(a.nota / a.nota_maxima * 100) : 0; }
-
   function traducirEstado(estado) {
     var e = String(estado || "").toLowerCase().trim();
-    if (e === "completed" || e === "finished" || e === "passed" || e === "completado" || e === "finalizado") {
-      return { texto: "Completado", done: true };
-    }
-    if (e === "incomplete" || e === "inprogress" || e === "incompleto" || e === "en progreso") {
-      return { texto: "En progreso", done: false };
-    }
-    if (e === "failed" || e === "reprobado") return { texto: "Reprobado", done: false };
-    if (e === "abandoned" || e === "abandonado") return { texto: "Abandonado", done: false };
-    if (e === "overdue" || e === "vencido") return { texto: "Vencido", done: false };
-    if (e === "not attempted" || e === "sin intentar") return { texto: "Sin intentar", done: false };
-    if (e === "browsed" || e === "revisado") return { texto: "Revisado", done: false };
-    return { texto: estado ? String(estado) : "-", done: false };
+    var mapa = {
+      completed: ["Completado", true], finished: ["Completado", true], passed: ["Aprobado", true],
+      incomplete: ["En progreso", false], inprogress: ["En progreso", false], failed: ["Reprobado", false],
+      abandoned: ["Abandonado", false], overdue: ["Vencido", false], "not attempted": ["Sin intentar", false], browsed: ["Revisado", false]
+    };
+    var r = mapa[e] || [estado || "—", false];
+    return { texto: r[0], done: r[1] };
   }
-
-  var ACTIVITY_COLORS = [
-    { bg: "rgba(184, 146, 58, 0.72)", border: "#B8923A" },  // dorado
-    { bg: "rgba(78, 168, 160, 0.72)", border: "#4EA8A0" },  // turquesa
-    { bg: "rgba(107, 163, 214, 0.72)", border: "#6BA3D6" }, // azul cielo
-    { bg: "rgba(217, 119, 87, 0.72)", border: "#D97757" },  // terracota
-    { bg: "rgba(126, 184, 117, 0.72)", border: "#7EB875" }, // verde salvia
-    { bg: "rgba(167, 139, 250, 0.72)", border: "#A78BFA" }, // lavanda
-    { bg: "rgba(232, 176, 89, 0.72)", border: "#E8B059" },  // ámbar
-    { bg: "rgba(224, 122, 159, 0.72)", border: "#E07A9F" }  // rosa
-  ];
-
   function lastBy(arr, key) {
     var m = {};
     arr.forEach(function (a) { if (!m[a[key]] || a.intento >= m[a[key]].intento) m[a[key]] = a; });
     return Object.keys(m).map(function (k) { return m[k]; });
   }
 
-  // ---------- KPIs ----------
-  function renderKPIs() {
-    var sc = data.intentos_scorm, qz = data.intentos_quiz;
-    var scormSec = sc.reduce(function (a, r) { return a + (Number(r.segundos) || 0); }, 0);
-    var quizSec = qz.reduce(function (a, r) { return a + (Number(r.minutos) || 0) * 60; }, 0);
-    var totalSec = scormSec + quizSec;
-
-    $("kpi-total-time").textContent = fmtTiempo(totalSec);
-    $("kpi-attempts-summary").textContent = "en " + (sc.length + qz.length) + " intento(s) registrados";
-    $("kpi-scorm-time").textContent = fmtTiempo(scormSec);
-    $("kpi-quiz-time").textContent = fmtTiempo(quizSec);
-
-    // Avance del curso (hechos / total del catálogo)
-    var res = data.resumen || {};
-    var scDone = res.scorm_completados != null ? res.scorm_completados : data.scorm.filter(function (s) { return s.completado; }).length;
-    var scTotal = res.scorm_total != null ? res.scorm_total : data.scorm.length;
-    var qzDone = res.quizzes_completados != null ? res.quizzes_completados : data.quizzes.filter(function (q) { return q.completado; }).length;
-    var qzTotal = res.quizzes_total != null ? res.quizzes_total : data.quizzes.length;
-    var done = scDone + qzDone;
-    var all = scTotal + qzTotal;
-
-    $("kpi-avance").textContent = done + " / " + all;
-    $("kpi-avance-scorm").textContent = scDone + " / " + scTotal;
-    $("kpi-avance-quiz").textContent = qzDone + " / " + qzTotal;
-    $("kpi-avance-pct").textContent = pct(done, all) + "%";
+  // ---------------------------------------------------------------- avance y encabezado
+  function renderAvance() {
+    var r = data.resumen;
+    var done = r.scorm_completados + r.quizzes_completados, all = r.scorm_total + r.quizzes_total;
+    var p = r.progreso != null ? r.progreso : pct(done, all);
+    $("progressPct").textContent = p;
+    $("ringFill").setAttribute("stroke-dasharray", p + " 100");
+    $("progressSub").innerHTML = "<strong>" + done + " de " + all + "</strong> actividades · " +
+      r.scorm_completados + "/" + r.scorm_total + " material · " + r.quizzes_completados + "/" + r.quizzes_total + " cuestionarios";
   }
 
-  // ---------- Gráficos ----------
+  function renderHero(prog) {
+    var curso = cursos.filter(function (c) { return c.course_id === courseId; })[0];
+    var nombre = (curso && (curso.nombre_completo || curso.nombre_corto)) || "Curso " + courseId;
+    $("courseName").textContent = nombre;
+    $("heroTitle").textContent = "Tu progreso en " + ((curso && curso.nombre_corto) || nombre);
+    var r = prog.rachas, s = prog.semana, nota;
+    if (!s.actual.intentos && !r.actual) nota = "Un buen comienzo: define tu meta semanal y abre el primer módulo pendiente.";
+    else if (s.avance_meta_pct >= 100) nota = "Cumpliste tu meta semanal. Revisa qué te funcionó para repetirlo la próxima semana.";
+    else if (r.en_riesgo) nota = "Aún no registras actividad esta semana. Una sesión corta basta para mantener tu racha.";
+    else nota = "Revisa tus secciones pendientes y conversa con el tutor para planificar los próximos días.";
+    $("heroNote").textContent = nota;
+  }
+
+  // ---------------------------------------------------------------- gráficos
+  function tooltip() {
+    return {
+      backgroundColor: T.surface, borderColor: T.line, borderWidth: 1, titleColor: T.ink, bodyColor: T.inkSoft,
+      padding: 10, titleFont: { family: T.fontHeading, weight: "700", size: 12 }, bodyFont: { size: 12 }
+    };
+  }
+
   function renderCharts() {
     if (!window.Chart) return;
     var groups = {}, order = [];
@@ -159,296 +106,260 @@
       if (!groups[key]) { groups[key] = { full: nombre, tick: wrapLabel(nombre, 16), att: {} }; order.push(key); }
       groups[key].att[intento] = { pct: p, raw: raw };
     }
-    data.intentos_scorm.forEach(function (a) {
-      var m = metrics(a.results);
-      put("s" + a.scorm_id, a.nombre, a.intento, m.pct, m.ok + "/" + m.total + " aciertos");
-    });
-    data.intentos_quiz.forEach(function (a) {
-      put("q" + a.quiz_id, a.nombre, a.intento, quizPct(a), a.nota.toFixed(1) + " / " + a.nota_maxima.toFixed(1));
-    });
+    data.intentos_scorm.forEach(function (a) { var m = metrics(a.results); put("s" + a.scorm_id, a.nombre, a.intento, m.pct, m.ok + "/" + m.total + " aciertos"); });
+    data.intentos_quiz.forEach(function (a) { put("q" + a.quiz_id, a.nombre, a.intento, quizPct(a), a.nota.toFixed(1) + " / " + a.nota_maxima.toFixed(1)); });
     var items = order.map(function (k) { return groups[k]; });
     var maxInt = Math.min(5, items.reduce(function (m, g) { return Math.max(m, Math.max.apply(null, Object.keys(g.att).map(Number))); }, 1));
     var datasets = [];
     for (var n = 1; n <= maxInt; n++) {
       (function (n) {
-        var alpha = maxInt === 1 ? 1 : 0.3 + 0.7 * (n - 1) / (maxInt - 1);
+        var a = maxInt === 1 ? 1 : 0.35 + 0.65 * (n - 1) / (maxInt - 1);
         datasets.push({
           label: "Intento " + n,
           data: items.map(function (g) { return g.att[n] ? g.att[n].pct : null; }),
-          backgroundColor: "rgba(184, 146, 58, " + alpha.toFixed(2) + ")",
-          borderColor: THEME.accent, borderWidth: 1.5, borderRadius: 4, maxBarThickness: 34
+          backgroundColor: T.alpha(T.primary, a.toFixed(2)), borderRadius: 4, maxBarThickness: 30
         });
       })(n);
     }
-    var tooltip = {
-      backgroundColor: THEME.bg, borderColor: THEME.accent, borderWidth: 1,
-      titleColor: THEME.accent, bodyColor: THEME.ink,
-      titleFont: { family: THEME.body, size: 12 }, bodyFont: { family: THEME.mono, size: 12 }
-    };
-    var legend = { labels: { color: THEME.inkSoft, boxWidth: 12, font: { family: THEME.body, size: 12 } } };
-
     if (chartEvol) chartEvol.destroy();
-    chartEvol = new Chart($("chart-evolucion").getContext("2d"), {
+    chartEvol = new Chart($("chart-evolucion"), {
       type: "bar",
       data: { labels: items.map(function (g) { return g.tick; }), datasets: datasets },
       options: {
         responsive: true, maintainAspectRatio: false,
         scales: {
-          y: {
-            beginAtZero: true, max: 100, grid: { color: THEME.line }, border: { color: THEME.line },
-            ticks: { color: THEME.inkSoft, font: { family: THEME.mono, size: 11 }, callback: function (v) { return v + "%"; } }
-          },
-          x: {
-            grid: { display: false }, border: { color: THEME.line },
-            ticks: { autoSkip: false, color: THEME.ink, font: { family: THEME.body, size: 11 }, maxRotation: 0, minRotation: 0 }
-          }
+          y: { beginAtZero: true, max: 100, grid: { color: T.line }, border: { display: false }, ticks: { callback: function (v) { return v + "%"; } } },
+          x: { grid: { display: false }, ticks: { autoSkip: false, color: T.ink, maxRotation: 0 } }
         },
         plugins: {
-          legend: legend,
-          tooltip: Object.assign({}, tooltip, {
-            callbacks: {
-              title: function (c) { return items[c[0].dataIndex].full; },
-              label: function (c) { var i = items[c.dataIndex].att[c.datasetIndex + 1]; return i ? "Intento " + (c.datasetIndex + 1) + ": " + i.pct + "% (" + i.raw + ")" : ""; }
-            }
-          })
+          legend: { position: "bottom", labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true } },
+          tooltip: Object.assign(tooltip(), { callbacks: {
+            title: function (c) { return items[c[0].dataIndex].full; },
+            label: function (c) { var i = items[c.dataIndex].att[c.datasetIndex + 1]; return i ? " Intento " + (c.datasetIndex + 1) + ": " + i.pct + "% (" + i.raw + ")" : ""; }
+          } })
         }
       }
     });
 
-    var axisTitle = function (t) { return { display: true, text: t, color: THEME.inkSoft, font: { family: THEME.body, size: 11 } }; };
-
-    // Tiempo por actividad (horizontal) con nombres reales
     var tAct = [], tSc = {}, tQz = {};
-    data.intentos_scorm.forEach(function (a) {
-      if (!tSc[a.scorm_id]) tSc[a.scorm_id] = { nombre: a.nombre, seg: 0 };
-      tSc[a.scorm_id].seg += Number(a.segundos) || 0;
-    });
-    data.intentos_quiz.forEach(function (a) {
-      if (!tQz[a.quiz_id]) tQz[a.quiz_id] = { nombre: a.nombre, seg: 0 };
-      tQz[a.quiz_id].seg += (Number(a.minutos) || 0) * 60;
-    });
-    Object.keys(tSc).forEach(function (k) { tAct.push({ full: tSc[k].nombre, tick: wrapLabel(tSc[k].nombre, 20), seg: tSc[k].seg, q: false }); });
-    Object.keys(tQz).forEach(function (k) { tAct.push({ full: tQz[k].nombre, tick: wrapLabel(tQz[k].nombre, 20), seg: tQz[k].seg, q: true }); });
-
-    var tiempoCanvas = $("chart-tiempo");
-    if (tiempoCanvas && tiempoCanvas.parentElement) {
-      tiempoCanvas.parentElement.style.height = Math.max(245, tAct.length * 46 + 44) + "px";
-    }
+    data.intentos_scorm.forEach(function (a) { (tSc[a.scorm_id] = tSc[a.scorm_id] || { nombre: a.nombre, seg: 0 }).seg += Number(a.segundos) || 0; });
+    data.intentos_quiz.forEach(function (a) { (tQz[a.quiz_id] = tQz[a.quiz_id] || { nombre: a.nombre, seg: 0 }).seg += (Number(a.minutos) || 0) * 60; });
+    Object.keys(tSc).forEach(function (k) { tAct.push({ full: tSc[k].nombre, tick: wrapLabel(tSc[k].nombre, 22), seg: tSc[k].seg, q: false }); });
+    Object.keys(tQz).forEach(function (k) { tAct.push({ full: tQz[k].nombre, tick: wrapLabel(tQz[k].nombre, 22), seg: tQz[k].seg, q: true }); });
+    var canvas = $("chart-tiempo");
+    canvas.parentElement.style.height = Math.max(260, tAct.length * 44 + 40) + "px";
     if (chartTiempo) chartTiempo.destroy();
-    chartTiempo = new Chart(tiempoCanvas.getContext("2d"), {
+    chartTiempo = new Chart(canvas, {
       type: "bar",
       data: {
         labels: tAct.map(function (a) { return a.tick; }),
         datasets: [{
           data: tAct.map(function (a) { return Number((a.seg / 60).toFixed(2)); }),
-          backgroundColor: tAct.map(function (a) { return a.q ? "rgba(184, 146, 58, 0.12)" : THEME.accent; }),
-          borderColor: THEME.accent, borderWidth: 1.5, borderRadius: 4, maxBarThickness: 22
+          backgroundColor: tAct.map(function (a) { return a.q ? T.alpha(T.series[2], 0.12) : T.primary; }),
+          borderColor: tAct.map(function (a) { return a.q ? T.series[2] : T.primary; }),
+          borderWidth: 1.5, borderRadius: 4, maxBarThickness: 20
         }]
       },
       options: {
         indexAxis: "y", responsive: true, maintainAspectRatio: false,
         scales: {
-          x: { beginAtZero: true, grid: { color: THEME.line }, border: { color: THEME.line }, title: axisTitle("Minutos"), ticks: { color: THEME.inkSoft, font: { family: THEME.mono, size: 11 } } },
-          y: { grid: { display: false }, border: { color: THEME.line }, ticks: { autoSkip: false, color: THEME.ink, font: { family: THEME.body, size: 11 } } }
+          x: { beginAtZero: true, grid: { color: T.line }, border: { display: false }, title: { display: true, text: "Minutos" } },
+          y: { grid: { display: false }, ticks: { autoSkip: false, color: T.ink } }
         },
         plugins: {
           legend: { display: false },
-          tooltip: Object.assign({}, tooltip, {
-            callbacks: {
-              title: function (c) { return tAct[c[0].dataIndex].full; },
-              label: function (c) { return "Tiempo acumulado: " + fmtTiempo(tAct[c.dataIndex].seg); }
-            }
-          })
+          tooltip: Object.assign(tooltip(), { callbacks: {
+            title: function (c) { return tAct[c[0].dataIndex].full; },
+            label: function (c) { return " Tiempo acumulado: " + fmtTiempo(tAct[c.dataIndex].seg); }
+          } })
         }
       }
     });
   }
 
-  // ---------- Matriz pregunta × intento ----------
+  // ---------------------------------------------------------------- matriz pregunta × intento
   function renderMatrix() {
     var ids = [];
     data.intentos_scorm.forEach(function (a) { if (ids.indexOf(a.scorm_id) < 0) ids.push(a.scorm_id); });
     var thead = $("matrix-head"), tbody = $("matrix-body"), sel = $("scorm-select");
     if (!ids.length) {
-      sel.innerHTML = ""; thead.innerHTML = "";
-      tbody.innerHTML = '<tr><td style="color:var(--soft); text-align:center; padding:18px;">Aún no hay intentos en material interactivo.</td></tr>';
+      sel.hidden = true; thead.innerHTML = "";
+      tbody.innerHTML = '<tr><td class="empty">Aún no hay intentos en material interactivo.</td></tr>';
       return;
     }
+    sel.hidden = false;
     if (ids.indexOf(scormSel) < 0) {
       var ultimos = lastBy(data.intentos_scorm, "scorm_id");
-      var conError = ids.filter(function (id) {
-        return ultimos.some(function (a) { var m = metrics(a.results); return a.scorm_id === id && m.ok < m.total; });
-      });
-      scormSel = (conError[0] != null) ? conError[0] : ids[0];
+      var conError = ids.filter(function (id) { return ultimos.some(function (a) { var m = metrics(a.results); return a.scorm_id === id && m.ok < m.total; }); });
+      scormSel = conError[0] != null ? conError[0] : ids[0];
     }
     sel.innerHTML = ids.map(function (id) {
       var nombre = data.intentos_scorm.filter(function (a) { return a.scorm_id === id; })[0].nombre;
       return '<option value="' + id + '"' + (id === scormSel ? " selected" : "") + ">" + esc(nombre) + "</option>";
     }).join("");
 
-    var parsed = data.intentos_scorm.filter(function (a) { return a.scorm_id === scormSel; })
-      .sort(function (a, b) { return a.intento - b.intento; });
+    var parsed = data.intentos_scorm.filter(function (a) { return a.scorm_id === scormSel; }).sort(function (a, b) { return a.intento - b.intento; });
     var qids = [];
     parsed.forEach(function (p) { Object.keys(p.results || {}).forEach(function (q) { if (qids.indexOf(q) < 0) qids.push(q); }); });
-
-    thead.innerHTML = "<tr><th>Pregunta</th>" +
-      parsed.map(function (p) { return '<th style="text-align:center;">Intento ' + p.intento + "</th>"; }).join("") +
-      "</tr>";
-
+    thead.innerHTML = "<tr><th>Pregunta</th>" + parsed.map(function (p) { return '<th class="center">Intento ' + p.intento + "</th>"; }).join("") + "</tr>";
     if (!qids.length) {
       var p0 = parsed[0];
-      tbody.innerHTML = '<tr><td colspan="' + (parsed.length + 1) + '" style="color:var(--soft); text-align:center; padding:18px;">' +
-        'Sin preguntas respondidas. Llegó a la pantalla <span class="mono" style="color:var(--accent);">' + esc(p0.pantalla || "-") + '</span> en <span class="mono">' + fmtTiempo(p0.segundos) + '</span> con estado <span class="mono">' + esc(traducirEstado(p0.estado).texto) + "</span>.</td></tr>";
+      tbody.innerHTML = '<tr><td colspan="' + (parsed.length + 1) + '" class="empty">Sin preguntas respondidas aún (' +
+        esc(traducirEstado(p0.estado).texto.toLowerCase()) + ", " + fmtTiempo(p0.segundos) + ").</td></tr>";
       return;
     }
-
     tbody.innerHTML = qids.map(function (qid, i) {
-      var cells = parsed.map(function (p) {
+      return '<tr><td title="' + esc(qid) + '">Pregunta ' + (i + 1) + "</td>" + parsed.map(function (p) {
         var r = (p.results || {})[qid];
-        if (r === true) return '<td style="text-align:center;"><span class="mark-ok" title="Correcta">✓</span></td>';
-        if (r === false) return '<td style="text-align:center;"><span class="mark-err" title="Incorrecta">✗</span></td>';
-        return '<td style="text-align:center; color:var(--soft);">—</td>';
-      }).join("");
-      return '<tr><td class="matrix-q" title="' + esc(qid) + '">P' + (i + 1) + "</td>" + cells + "</tr>";
+        if (r === true) return '<td class="center"><span class="mark ok" title="Correcta">✓</span></td>';
+        if (r === false) return '<td class="center"><span class="mark err" title="Incorrecta">✗</span></td>';
+        return '<td class="center muted">—</td>';
+      }).join("") + "</tr>";
     }).join("");
   }
 
-  // ---------- Gráfico de círculos SCORM por unidad ----------
-  function renderUnitsMatrix() {
-    var box = $("units-dots");
-    if (!box) return;
-    var units = (data.scorm_por_unidad || []).filter(function (u) {
-      return (u.scorms || []).length > 0;
-    });
-    if (!units.length) {
-      box.innerHTML = '<div class="empty" style="text-align:center; padding:18px;">Aún no hay secciones con material interactivo en el curso.</div>';
-      return;
-    }
-
-    box.innerHTML = units.map(function (u) {
-      var scorms = u.scorms || [];
-      var dotsHtml = scorms.length
-        ? scorms.map(function (s) {
-            var cls = s.estado === "completado" ? "done" : (s.estado === "en_progreso" ? "progress" : "pending");
-            var label = s.estado === "completado" ? "Completado" : (s.estado === "en_progreso" ? "En progreso" : "Pendiente");
-            return '<i class="scorm-dot ' + cls + '" title="' + esc(s.nombre + " (" + label + ")") + '"></i>';
-          }).join("")
-        : '<span class="unit-row-empty">Sin material interactivo</span>';
-
-      var countHtml = scorms.length
-        ? '<div class="unit-row-count">' + u.completados + " / " + u.total + "</div>"
-        : '<div class="unit-row-count muted">—</div>';
-
-      return '<div class="unit-row">' +
-        '<div class="unit-row-name" title="' + esc(u.unidad) + '">' + esc(u.unidad) + "</div>" +
-        '<div class="unit-row-dots">' + dotsHtml + "</div>" +
-        countHtml +
-      "</div>";
+  // ---------------------------------------------------------------- unidades
+  function renderUnits() {
+    var units = (data.scorm_por_unidad || []).filter(function (u) { return (u.scorms || []).length; });
+    if (!units.length) { $("units-dots").innerHTML = '<p class="empty">Aún no hay secciones con material interactivo.</p>'; return; }
+    var etiqueta = { completado: "Completado", en_progreso: "En progreso", pendiente: "Pendiente" };
+    var clase = { completado: "done", en_progreso: "progress", pendiente: "pending" };
+    $("units-dots").innerHTML = units.map(function (u) {
+      return '<div class="unit-row"><div class="unit-name" title="' + esc(u.unidad) + '">' + esc(u.unidad) + "</div>" +
+        '<div class="unit-dots">' + u.scorms.map(function (s) {
+          return '<i class="dot ' + clase[s.estado] + '" title="' + esc(s.nombre + " · " + etiqueta[s.estado]) + '"></i>';
+        }).join("") + '</div><div class="unit-count num">' + u.completados + " / " + u.total + "</div></div>";
     }).join("");
   }
 
-  // ---------- Bitácora ----------
+  // ---------------------------------------------------------------- bitácora
   function renderLog() {
     var rows = data.intentos_scorm.map(function (a) {
       var m = metrics(a.results);
-      return {
-        fecha: a.fecha, tipo: "Material", actividad: a.nombre, intento: a.intento, estado: a.estado,
-        resultado: m.total > 0 ? m.ok + " / " + m.total + " aciertos (" + m.pct + "%)" : "0 / 0 (pantalla: " + (a.pantalla || "-") + ")",
-        tiempo: fmtTiempo(a.segundos)
-      };
+      return { fecha: a.fecha, tipo: "Material", actividad: a.nombre, intento: a.intento, estado: a.estado,
+        resultado: m.total ? m.ok + " / " + m.total + " aciertos (" + m.pct + "%)" : "Sin preguntas respondidas", tiempo: fmtTiempo(a.segundos) };
     }).concat(data.intentos_quiz.map(function (a) {
-      return {
-        fecha: a.fecha, tipo: "Cuestionario", actividad: a.nombre, intento: a.intento, estado: a.estado,
-        resultado: a.nota.toFixed(1) + " / " + a.nota_maxima.toFixed(1) + " (" + quizPct(a) + "%)",
-        tiempo: fmtTiempo(a.minutos * 60)
-      };
+      return { fecha: a.fecha, tipo: "Cuestionario", actividad: a.nombre, intento: a.intento, estado: a.estado,
+        resultado: a.nota.toFixed(1).replace(".", ",") + " / " + a.nota_maxima.toFixed(1).replace(".", ",") + " (" + quizPct(a) + "%)", tiempo: fmtTiempo(a.minutos * 60) };
     }));
-    rows.sort(function (a, b) { return String(a.fecha).localeCompare(String(b.fecha)); });
+    rows.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
     $("log-body").innerHTML = rows.length ? rows.map(function (r) {
       var st = traducirEstado(r.estado);
-      return "<tr>" +
-        "<td>" + fechaHtml(r.fecha) + "</td>" +
-        '<td><span class="' + (r.tipo === "Cuestionario" ? "pill" : "pill none") + '">' + r.tipo + "</span></td>" +
-        "<td>" + esc(r.actividad) + "</td>" +
-        '<td class="mono" style="text-align:center;">#' + r.intento + "</td>" +
-        '<td><span class="' + (st.done ? "pill done" : "pill") + '">' + esc(st.texto) + "</span></td>" +
-        '<td class="mono" style="font-size:12.5px;">' + esc(r.resultado) + "</td>" +
-        '<td class="mono" style="font-size:12.5px; color:var(--soft); white-space:nowrap;">' + esc(r.tiempo) + "</td></tr>";
-    }).join("") : '<tr><td colspan="7" class="empty" style="text-align:center;">Aún no hay intentos registrados.</td></tr>';
+      return "<tr><td>" + fechaHtml(r.fecha) + '</td><td><span class="pill' + (r.tipo === "Cuestionario" ? " primary" : "") + '">' + r.tipo + "</span></td>" +
+        "<td>" + esc(r.actividad) + '</td><td class="center num">' + r.intento + '</td><td><span class="pill' + (st.done ? " ok" : " warn") + '">' + esc(st.texto) + "</span></td>" +
+        '<td class="num">' + esc(r.resultado) + '</td><td class="num muted">' + esc(r.tiempo) + "</td></tr>";
+    }).join("") : '<tr><td colspan="7" class="empty">Aún no hay intentos registrados.</td></tr>';
   }
 
-  function renderLad(d) {
-    data = d;
-    d.intentos_scorm = d.intentos_scorm || [];
-    d.intentos_quiz = d.intentos_quiz || [];
-    $("who").textContent = "Curso " + (d.course_id != null ? d.course_id : courseId);
-    renderKPIs(); renderCharts(); renderMatrix(); renderUnitsMatrix(); renderLog();
+  // ---------------------------------------------------------------- metas
+  function abrirMeta() {
+    var r = data.resumen;
+    $("goalMinutes").value = r.meta_minutos_semanales;
+    $("goalGrade").value = Math.round(r.meta_nota_porcentaje);
+    $("goalErr").textContent = "";
+    $("goalDialog").showModal();
+  }
+  async function guardarMeta(e) {
+    e.preventDefault();
+    var min = Number($("goalMinutes").value), nota = Number($("goalGrade").value);
+    if (!(min >= 10 && min <= 1200) || !(nota >= 1 && nota <= 100)) { $("goalErr").textContent = "Revisa los valores ingresados."; return; }
+    $("goalSave").disabled = true;
+    try {
+      await API.guardarMetas(courseId, nota, min);
+      $("goalDialog").close();
+      await cargarCurso();
+    } catch (er) {
+      $("goalErr").textContent = er.message;
+    } finally {
+      $("goalSave").disabled = false;
+    }
   }
 
-  // ---------- Chat ----------
+  // ---------------------------------------------------------------- chat
   function add(cls, html) {
     var el = document.createElement("div"); el.className = "m " + cls; el.innerHTML = html;
     $("msgs").appendChild(el); $("msgs").scrollTop = $("msgs").scrollHeight; return el;
   }
-  function botHtml(texto, f) { var n = nombreFase(f); return (n ? '<span class="tag">' + n + "</span>" : "") + rich(texto); }
-
-  function resetComposerHeight() {
-    var ta = $("msg");
-    ta.style.height = "auto";
-  }
-
-  var chatSessionId = null;
-
   async function send(text) {
     text = text.trim(); if (!text) return;
+    $("chips").hidden = true;
     add("me", esc(text).replace(/\n/g, "<br>"));
-    $("msg").value = "";
-    resetComposerHeight();
+    $("msg").value = ""; $("msg").style.height = "auto";
     $("sendBtn").disabled = true;
-    var typing = add("bot", '<span class="dots"><i></i><i></i><i></i></span>');
+    var typing = add("bot", '<span class="dots" aria-label="El tutor está escribiendo"><i></i><i></i><i></i></span>');
     try {
-      var out = await API.chat(estId, courseId, text, chatSessionId);
-      typing.innerHTML = botHtml(out.respuesta, out.fase);
+      var out = await API.chat(courseId, text, chatSessionId);
+      typing.innerHTML = (FASES[out.fase] ? '<span class="tag">' + FASES[out.fase] + "</span><br>" : "") + rich(out.respuesta);
     } catch (e) {
-      typing.innerHTML = "No pude responder en este momento. Intenta de nuevo en unos segundos.";
+      if (manejarAuth(e)) return;
+      typing.textContent = "No pude responder en este momento. Intenta de nuevo en unos segundos.";
     }
     $("sendBtn").disabled = false; $("msgs").scrollTop = $("msgs").scrollHeight;
   }
-
   function startChat() {
     chatSessionId = "s_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
-    $("msgs").innerHTML = "";
-    add("bot", "Hola. Soy tu tutor. No te daré respuestas directas: te haré preguntas para que analices tu propio avance. ¿Qué te gustaría revisar de tu panel?");
-
+    $("msgs").innerHTML = ""; $("chips").hidden = false;
+    add("bot", "Hola. Soy tu tutor: no te daré respuestas de la materia, pero te ayudaré a planificar tu semana y a reflexionar sobre tu avance. ¿Por dónde quieres empezar?");
   }
 
-  // ---------- Eventos ----------
-  $("composer").addEventListener("submit", function (e) { e.preventDefault(); send($("msg").value); });
-  $("msg").addEventListener("input", function () {
-    this.style.height = "auto";
-    this.style.height = Math.min(this.scrollHeight, 120) + "px";
-  });
-  $("msg").addEventListener("keydown", function (e) {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      send(this.value);
+  // ---------------------------------------------------------------- carga
+  function manejarAuth(er) {
+    if (er && (er.status === 401 || er.status === 403)) {
+      SESSION.clear();
+      location.replace("login.html?error=" + encodeURIComponent(er.message));
+      return true;
     }
-  });
+    return false;
+  }
+
+  async function cargarCurso() {
+    var res = await Promise.all([API.lad(courseId), API.progreso(courseId)]);
+    data = res[0];
+    data.intentos_scorm = data.intentos_scorm || [];
+    data.intentos_quiz = data.intentos_quiz || [];
+    var prog = res[1];
+    $("who").textContent = data.estudiante.anon_id;
+    renderHero(prog);
+    Progreso.render(prog);
+    renderAvance(); renderCharts(); renderMatrix(); renderUnits(); renderLog();
+  }
+
+  // ---------------------------------------------------------------- eventos
+  $("composer").addEventListener("submit", function (e) { e.preventDefault(); send($("msg").value); });
+  $("msg").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 140) + "px"; });
+  $("msg").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(this.value); } });
+  $("chips").addEventListener("click", function (e) { if (e.target.classList.contains("chip")) send(e.target.textContent); });
   $("scorm-select").addEventListener("change", function (e) { scormSel = Number(e.target.value); renderMatrix(); });
   $("logout").addEventListener("click", function () { SESSION.clear(); location.href = "login.html"; });
+  $("editGoal").addEventListener("click", abrirMeta);
+  $("goalForm").addEventListener("submit", guardarMeta);
+  $("goalCancel").addEventListener("click", function () { $("goalDialog").close(); });
+  $("courseSelect").addEventListener("change", function (e) {
+    courseId = Number(e.target.value); SESSION.setCourse(courseId); scormSel = null;
+    startChat(); cargarCurso().catch(function (er) { manejarAuth(er); });
+  });
 
-  // ---------- Inicio ----------
   (async function init() {
-    var s = SESSION.get();
-    if (!s) { location.replace("login.html"); return; }
-    estId = s.estId; courseId = s.courseId;
+    if (!SESSION.token()) { location.replace("login.html"); return; }
     try {
-      var lad = await API.lad(estId, courseId);
-      renderLad(lad);
-      await startChat();
+      var me = await API.me();
+      cursos = me.cursos || [];
+      if (!cursos.length) throw Object.assign(new Error("No tienes cursos asociados en el Diario de Aprendizaje."), { status: 403 });
+      var guardado = Number(SESSION.courseId());
+      courseId = cursos.some(function (c) { return c.course_id === guardado; }) ? guardado : cursos[0].course_id;
+      SESSION.setCourse(courseId);
+      if (cursos.length > 1) {
+        $("courseSelect").hidden = false;
+        $("courseSelect").innerHTML = cursos.map(function (c) {
+          return '<option value="' + c.course_id + '"' + (c.course_id === courseId ? " selected" : "") + ">" + esc(c.nombre_corto || c.nombre_completo || "Curso " + c.course_id) + "</option>";
+        }).join("");
+      }
+      await cargarCurso();
+      startChat();
     } catch (er) {
+      if (manejarAuth(er)) return;
       SESSION.clear();
-      location.replace("login.html?error=" + encodeURIComponent(/fetch|network/i.test(er.message) ? "No se pudo conectar con el servidor." : er.message));
+      location.replace("login.html?error=" + encodeURIComponent(/fetch|network|Failed/i.test(er.message) ? "No se pudo conectar con el servidor." : er.message));
     }
   })();
 })();
