@@ -1,61 +1,26 @@
-from langgraph.graph import StateGraph, START, END
-from langgraph.checkpoint.memory import MemorySaver
+"""Grafo del tutor: entrada → orquestador → [herramientas] → generador → juez.
+
+No usa checkpointer: el contexto de la sesión lo arma `agent.servicio` desde la tabla
+interacciones_bot, así sobrevive a reinicios y no crece sin límite.
+"""
+from langgraph.graph import END, StateGraph
+
+from agent.nodes import data_orchestrator_node, entrada_node, generator_node, llm_judge_node, tool_node
+from agent.routing import route_entrada, route_orchestrator
 from agent.state import AgentState
-from agent.nodes import (
-    gatekeeper_node, 
-    srl_classifier_node, 
-    data_orchestrator_node, 
-    tool_node,
-    generator_node, 
-    llm_judge_node
-)
-from agent.routing import route_gatekeeper, route_orchestrator
 
-# Inicialización del Grafo de Estado
 workflow = StateGraph(AgentState)
-
-# Registro de Nodos
-workflow.add_node("gatekeeper", gatekeeper_node)
-workflow.add_node("srl_classifier", srl_classifier_node)
+workflow.add_node("entrada", entrada_node)
 workflow.add_node("data_orchestrator", data_orchestrator_node)
 workflow.add_node("tools", tool_node)
 workflow.add_node("generator", generator_node)
 workflow.add_node("llm_judge", llm_judge_node)
 
-# Flujo de Ejecución y Aristas Condicionales
-workflow.set_entry_point("gatekeeper")
-
-# Si el gatekeeper rechaza la consulta, corta a END. Si es válida, clasifica SRL.
-workflow.add_conditional_edges(
-    "gatekeeper",
-    route_gatekeeper,
-    {
-        "srl_classifier": "srl_classifier",
-        "__end__": END
-    }
-)
-
-workflow.add_edge("srl_classifier", "data_orchestrator")
-
-# Si el orquestador solicita herramientas, va a 'tools'; si no, directo a 'generator'
-workflow.add_conditional_edges(
-    "data_orchestrator",
-    route_orchestrator,
-    {
-        "tools": "tools",
-        "generator": "generator"
-    }
-)
-
-# Tras ejecutar herramientas, se pasa al generador para producir la respuesta socrática
+workflow.set_entry_point("entrada")
+workflow.add_conditional_edges("entrada", route_entrada, {"data_orchestrator": "data_orchestrator", "__end__": END})
+workflow.add_conditional_edges("data_orchestrator", route_orchestrator, {"tools": "tools", "generator": "generator"})
 workflow.add_edge("tools", "generator")
-
-# Del generador pasa al evaluador de calidad pedagógica (LLM Judge)
 workflow.add_edge("generator", "llm_judge")
-
-# El juez valida y finaliza el ciclo
 workflow.add_edge("llm_judge", END)
 
-# Checkpointer en memoria para aislar conversaciones por thread_id (estudiante + curso)
-memory = MemorySaver()
-app = workflow.compile(checkpointer=memory)
+app = workflow.compile()

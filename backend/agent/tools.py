@@ -8,13 +8,17 @@ estudiante.
 from __future__ import annotations
 
 import logging
-from typing import Annotated
+from datetime import date, datetime
+from typing import Annotated, Optional
 
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
 from core.db import fetch_all
 from services import lad as lad_service
+from services import progreso as progreso_service
+from services import tutor as tutor_service
+from services.tutor import DatoInvalido
 
 logger = logging.getLogger(__name__)
 
@@ -130,9 +134,166 @@ def consultar_historial_conversaciones(
         return ERROR_GENERICO
 
 
+def _fmt_min(m: float) -> str:
+    m = round(m or 0)
+    return f"{m // 60} h {m % 60} min" if m >= 60 else f"{m} min"
+
+
+@tool
+def consultar_progreso(estudiante_id: EstudianteId, moodle_courseid: CursoId) -> str:
+    """Constancia y progreso que el estudiante ve en su panel: racha semanal, minutos de esta
+    semana frente a su meta, semana anterior, secciones del curso completadas y comparación
+    anónima con el curso. Úsala para "¿cómo voy esta semana?", rachas, metas, constancia,
+    secciones o cómo va respecto del curso."""
+    try:
+        _, meta = lad_service.metas(estudiante_id, moodle_courseid)
+        p = progreso_service.obtener_progreso(estudiante_id, moodle_courseid, meta)
+        r, s, sec, c = p["rachas"], p["semana"], p["secciones"], p["cohorte"]
+        lineas = [
+            f"Hoy: {date.today().isoformat()}",
+            f"Racha semanal: {r['actual']} semanas seguidas (máxima {r['maxima']}). "
+            + ("Esta semana ya tiene actividad." if r["semana_actual_activa"]
+               else "Esta semana aún no tiene actividad" + (" (racha en riesgo)." if r["en_riesgo"] else ".")),
+            f"Esta semana: {_fmt_min(s['actual']['minutos'])} de una meta de {_fmt_min(s['meta_minutos'])} "
+            f"({s['avance_meta_pct']} %), {s['actual']['dias_activos']} días activos, {s['actual']['intentos']} intentos.",
+            f"Semana anterior: {_fmt_min(s['anterior']['minutos'])} ({s['anterior']['dias_activos']} días activos).",
+            "Minutos por semana (últimas 8, de la más antigua a la actual): "
+            + ", ".join(str(round(w["minutos"])) for w in s["historial"]),
+            f"Secciones completadas: {sec['completadas']} de {sec['total']}.",
+        ]
+        for x in sec["secciones"]:
+            estado = f"completada el {x['fecha_completada']}" if x["completada"] else f"{x['completadas']}/{x['actividades']} actividades"
+            lineas.append(f"  - {x['nombre']}: {estado}")
+        if c.get("disponible"):
+            lineas.append(
+                f"Comparación anónima: su avance es {c['mi_progreso']} % y el promedio de sus compañeros "
+                f"{c['promedio_companeros']} % (tramo {c['tramo']}). El {c['pct_companeros_activos_semana']} % "
+                "del curso estudió esta semana. Úsalo solo en tono constructivo."
+            )
+        else:
+            lineas.append("Comparación con el curso: no disponible (curso pequeño, por privacidad).")
+        return "\n".join(lineas)
+    except Exception:
+        logger.exception("Error en consultar_progreso")
+        return ERROR_GENERICO
+
+
+@tool
+def consultar_plazos(estudiante_id: EstudianteId, moodle_courseid: CursoId) -> str:
+    """Próximos cierres de cuestionarios no completados (3 semanas) y los SCORMs pendientes de
+    la siguiente sección por trabajar. Úsala para planificar la semana o priorizar."""
+    try:
+        pl = tutor_service.plazos(_lad(estudiante_id, moodle_courseid), datetime.now())
+        lineas = [f"Hoy: {date.today().isoformat()}"]
+        if pl["cierres"]:
+            lineas.append("Cuestionarios por cerrar:")
+            lineas += [f"  - {c['nombre']}: cierra el {c['cierre']:%Y-%m-%d %H:%M} (en {c['dias']} días)" for c in pl["cierres"]]
+        else:
+            lineas.append("No hay cuestionarios pendientes que cierren en las próximas 3 semanas.")
+        sig = pl["siguiente_seccion"]
+        if sig:
+            lineas.append(f"Siguiente sección con SCORMs pendientes: {sig['seccion']}: " + "; ".join(sig["pendientes"][:6]))
+        else:
+            lineas.append("No quedan SCORMs pendientes.")
+        return "\n".join(lineas)
+    except Exception:
+        logger.exception("Error en consultar_plazos")
+        return ERROR_GENERICO
+
+
+@tool
+def consultar_compromisos(estudiante_id: EstudianteId, moodle_courseid: CursoId) -> str:
+    """Compromisos de estudio que el estudiante acordó contigo (pendientes y recientes), con su
+    id, fecha límite y estado. Úsala al planificar, al hacer seguimiento o al reflexionar."""
+    try:
+        filas = tutor_service.compromisos(estudiante_id, moodle_courseid)
+        if not filas:
+            return "El estudiante no tiene compromisos registrados."
+        hoy = date.today()
+        lineas = [f"Hoy: {hoy.isoformat()}. Compromisos (más reciente primero):"]
+        for f in filas:
+            limite = f["fecha_limite"].isoformat() if f["fecha_limite"] else "sin fecha"
+            vencido = " (VENCIDO)" if f["estado"] == "pendiente" and f["fecha_limite"] and f["fecha_limite"] < hoy else ""
+            extra = f" · reflexión: {f['reflexion']}" if f["reflexion"] else ""
+            lineas.append(f"  - id {f['id']} | {f['descripcion']} | límite {limite} | {f['estado']}{vencido}{extra}")
+        return "\n".join(lineas)
+    except Exception:
+        logger.exception("Error en consultar_compromisos")
+        return ERROR_GENERICO
+
+
+@tool
+def registrar_compromiso(
+    estudiante_id: EstudianteId,
+    moodle_courseid: CursoId,
+    descripcion: str,
+    fecha_limite: str = "",
+) -> str:
+    """Guarda un compromiso de estudio concreto (qué hará y para cuándo, fecha AAAA-MM-DD).
+    Úsala SOLO cuando el estudiante haya aceptado o propuesto explícitamente ese compromiso
+    en la conversación; nunca por iniciativa propia."""
+    try:
+        cid = tutor_service.registrar_compromiso(estudiante_id, moodle_courseid, descripcion, fecha_limite)
+        return f"Compromiso guardado (id {cid}). Aparecerá en el seguimiento de las próximas conversaciones."
+    except DatoInvalido as e:
+        return f"No se guardó: {e}"
+    except Exception:
+        logger.exception("Error en registrar_compromiso")
+        return ERROR_GENERICO
+
+
+@tool
+def actualizar_compromiso(
+    estudiante_id: EstudianteId,
+    moodle_courseid: CursoId,
+    compromiso_id: int,
+    estado: str,
+    reflexion: str = "",
+) -> str:
+    """Marca un compromiso como 'cumplido', 'no_cumplido' o 'cancelado', con una breve
+    reflexión del estudiante (qué funcionó o qué lo impidió). Úsala solo cuando el estudiante
+    te cuente explícitamente cómo le fue. Obtén el id con consultar_compromisos."""
+    try:
+        ok = tutor_service.actualizar_compromiso(estudiante_id, moodle_courseid, int(compromiso_id), estado, reflexion)
+        return "Compromiso actualizado." if ok else "No se encontró ese compromiso."
+    except DatoInvalido as e:
+        return f"No se actualizó: {e}"
+    except Exception:
+        logger.exception("Error en actualizar_compromiso")
+        return ERROR_GENERICO
+
+
+@tool
+def guardar_meta_semanal(
+    estudiante_id: EstudianteId,
+    moodle_courseid: CursoId,
+    minutos_semanales: int,
+    nota_porcentaje: Optional[int] = None,
+) -> str:
+    """Actualiza la meta de minutos de estudio por semana (10 a 1200) y, opcionalmente, la meta
+    de logro en cuestionarios (%). Úsala SOLO si el estudiante pidió o aceptó explícitamente
+    ese valor. El panel la mostrará al recargar."""
+    try:
+        tutor_service.guardar_meta(estudiante_id, moodle_courseid, minutos_semanales, nota_porcentaje)
+        return f"Meta guardada: {minutos_semanales} minutos por semana."
+    except DatoInvalido as e:
+        return f"No se guardó: {e}"
+    except Exception:
+        logger.exception("Error en guardar_meta_semanal")
+        return ERROR_GENERICO
+
+
+HERRAMIENTAS_ESCRITURA = {"registrar_compromiso", "actualizar_compromiso", "guardar_meta_semanal"}
+
 tools = [
     consultar_lad_estudiante,
+    consultar_progreso,
+    consultar_plazos,
     consultar_rendimiento_cuestionarios,
     consultar_esfuerzo_scorm,
     consultar_historial_conversaciones,
+    consultar_compromisos,
+    registrar_compromiso,
+    actualizar_compromiso,
+    guardar_meta_semanal,
 ]

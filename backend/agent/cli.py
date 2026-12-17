@@ -2,12 +2,13 @@
 
 Uso (desde backend/):
     python -m agent.cli --estudiante 3 --curso 5
+
+Ojo: las herramientas que guardan datos (compromisos, metas) escriben en la BD configurada.
 """
 import argparse
 
-from langchain_core.messages import HumanMessage
-
-from agent.graph import app
+from agent.servicio import responder
+from core.config import settings
 
 
 def main() -> None:
@@ -19,8 +20,7 @@ def main() -> None:
     print("=" * 60)
     print("  Tutor Socrático SRL  ·  escribe 'salir' para terminar")
     print("=" * 60 + "\n")
-    config = {"configurable": {"thread_id": f"cli_est_{args.estudiante}_curso_{args.curso}"}}
-
+    turnos = []
     while True:
         try:
             texto = input("Estudiante: ").strip()
@@ -32,20 +32,11 @@ def main() -> None:
         if texto.lower() in ("salir", "exit", "quit"):
             print("Cerrando sesión del tutor.")
             break
-
-        estado = app.invoke(
-            {
-                "messages": [HumanMessage(content=texto)],
-                "estudiante_id": args.estudiante,
-                "moodle_courseid": args.curso,
-                "user_message": texto,
-            },
-            config=config,
-        )
-        fase = estado.get("fase_srl_actual", "indefinida")
-        juez = estado.get("evaluacion_juez", {}).get("estado", "aprobado")
-        print(f"\n[Fase SRL={fase.upper()} | Juez={juez.upper()}]")
-        print(f"Tutor: {estado['messages'][-1].content}\n" + "-" * 60)
+        r = responder(args.estudiante, args.curso, texto, turnos[-settings.chat_turnos_contexto:])
+        turnos.append({"usuario": texto, "tutor": r["respuesta"]})
+        print(f"\n[Fase={r['fase']} | Juez={r['juez']} | Herramientas={', '.join(r['herramientas']) or '-'} | "
+              f"{r['latencia_ms']} ms | tokens {r['tokens_entrada']}+{r['tokens_salida']}]")
+        print(f"Tutor: {r['respuesta']}\n" + "-" * 60)
 
 
 if __name__ == "__main__":

@@ -98,12 +98,21 @@ CREATE TABLE IF NOT EXISTS interacciones_bot (
     id INT PRIMARY KEY AUTO_INCREMENT,
     estudiante_id INT NOT NULL,
     moodle_courseid INT NOT NULL,
+    session_id VARCHAR(64) NULL,
     mensaje_usuario TEXT NOT NULL,
     respuesta_agente TEXT NOT NULL,
     contexto_srl_inyectado TEXT,
+    herramientas VARCHAR(500) NULL COMMENT 'JSON con las herramientas usadas',
+    juez_estado VARCHAR(20) NULL COMMENT 'aprobado | corregido | rechazado | sin_evaluar',
+    respuesta_original TEXT NULL COMMENT 'Borrador antes de la corrección del juez',
+    latencia_ms INT NULL,
+    tokens_entrada INT NULL,
+    tokens_salida INT NULL,
+    valoracion TINYINT NULL COMMENT '1 útil, -1 no útil',
     fecha_hora DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (estudiante_id) REFERENCES estudiantes(id) ON DELETE CASCADE,
-    INDEX idx_interacciones_est_curso (estudiante_id, moodle_courseid)
+    INDEX idx_interacciones_est_curso (estudiante_id, moodle_courseid),
+    INDEX idx_interacciones_sesion (estudiante_id, moodle_courseid, session_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 8. Tabla: Resumen de Métricas para el LAD y Contexto del Tutor
@@ -131,4 +140,19 @@ CREATE TABLE IF NOT EXISTS credenciales_estudiante (
     creado_en DATETIME DEFAULT CURRENT_TIMESTAMP,
     actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (estudiante_id) REFERENCES estudiantes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Compromisos de estudio acordados con el tutor (ciclo SRL)
+CREATE TABLE IF NOT EXISTS compromisos_estudiante (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    estudiante_id INT NOT NULL,
+    moodle_courseid INT NOT NULL,
+    descripcion VARCHAR(300) NOT NULL,
+    fecha_limite DATE NULL,
+    estado ENUM('pendiente', 'cumplido', 'no_cumplido', 'cancelado') NOT NULL DEFAULT 'pendiente',
+    reflexion VARCHAR(300) NULL,
+    creado_en DATETIME DEFAULT CURRENT_TIMESTAMP,
+    actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (estudiante_id) REFERENCES estudiantes(id) ON DELETE CASCADE,
+    INDEX idx_compromisos_est_curso (estudiante_id, moodle_courseid, estado)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

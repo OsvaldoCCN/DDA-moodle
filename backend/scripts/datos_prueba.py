@@ -169,7 +169,8 @@ def borrar() -> int:
         if ids:
             marcas = ", ".join(["%s"] * len(ids))
             for tabla in ("historico_scorm", "historico_cuestionarios", "resumen_lad_estudiante",
-                          "interacciones_bot", "credenciales_estudiante", "curso_estudiantes"):
+                          "interacciones_bot", "compromisos_estudiante", "credenciales_estudiante",
+                          "curso_estudiantes"):
                 cur.execute(f"DELETE FROM {tabla} WHERE estudiante_id IN ({marcas})", ids)
             cur.execute(f"DELETE FROM estudiantes WHERE id IN ({marcas})", ids)
         con.commit()

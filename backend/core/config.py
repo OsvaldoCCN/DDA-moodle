@@ -77,6 +77,13 @@ class Settings:
     openrouter_api_key: Optional[str] = field(default_factory=lambda: _env("OPENROUTER_API_KEY"))
     openrouter_url: Optional[str] = field(default_factory=lambda: _env("OPENROUTER_URL"))
     openrouter_model: Optional[str] = field(default_factory=lambda: _env("OPENROUTER_MODEL"))
+    # Modelo más barato/rápido para filtrar y clasificar (por defecto, el mismo)
+    openrouter_model_rapido: Optional[str] = field(
+        default_factory=lambda: _env("OPENROUTER_MODEL_RAPIDO") or _env("OPENROUTER_MODEL"))
+
+    # Tutor
+    chat_max_por_hora: int = field(default_factory=lambda: _env_int("CHAT_MAX_POR_HORA", 30))
+    chat_turnos_contexto: int = field(default_factory=lambda: _env_int("CHAT_TURNOS_CONTEXTO", 6))
 
     # Autenticación
     auth_secret: str = field(default_factory=lambda: _env("AUTH_SECRET") or "")

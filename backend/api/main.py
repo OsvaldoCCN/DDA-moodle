@@ -9,21 +9,24 @@ El estudiante se obtiene SIEMPRE del token, nunca de parámetros enviados por el
 from __future__ import annotations
 
 import logging
+from datetime import date, datetime
 from typing import Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
 
+from agent.tools import HERRAMIENTAS_ESCRITURA
 from api.deps import Sesion, curso_autorizado, sesion_completa, sesion_cualquiera, verificar_matricula
 from core.config import PROJECT_DIR, settings
 from core.db import DatabaseError, execute, fetch_all
 from services import auth as auth_service
 from services import lad as lad_service
 from services import progreso as progreso_service
+from services import tutor as tutor_service
+from services.auth import LimitadorIntentos
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -65,6 +68,15 @@ class ChatIn(BaseModel):
     course_id: int = Field(..., ge=1)
     mensaje: str = Field(..., min_length=1, max_length=MAX_MENSAJE)
     session_id: Optional[str] = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]*$")
+
+
+class ValoracionIn(BaseModel):
+    interaccion_id: int = Field(..., ge=1)
+    valor: int = Field(..., description="1 = útil, -1 = no útil")
+
+
+# Límite de mensajes al tutor por estudiante (controla el costo del LLM)
+limitador_chat = LimitadorIntentos(maximo=settings.chat_max_por_hora, ventana_s=3600)
 
 
 # --------------------------------------------------------------------------- auth
@@ -137,41 +149,60 @@ def chat(datos: ChatIn, sesion: Sesion = Depends(sesion_completa)):
     mensaje = datos.mensaje.strip()
     if not mensaje:
         raise HTTPException(400, "El mensaje está vacío.")
+    clave = f"chat:{sesion.estudiante_id}"
+    if limitador_chat.bloqueado(clave):
+        raise HTTPException(429, "Enviaste muchos mensajes en la última hora. Tómate una pausa y vuelve más tarde.")
+    limitador_chat.registrar_fallo(clave)
 
     # Import diferido: el grafo carga el cliente LLM, innecesario para el resto de rutas
-    from agent.graph import app as grafo
+    from agent.servicio import responder
 
-    thread_id = f"est_{sesion.estudiante_id}_curso_{datos.course_id}"
+    turnos = []
     if datos.session_id:
-        thread_id += f"_ses_{datos.session_id}"
+        try:
+            turnos = tutor_service.turnos_de_sesion(
+                sesion.estudiante_id, datos.course_id, datos.session_id, settings.chat_turnos_contexto)
+        except Exception:
+            logger.exception("No se pudo leer el contexto de la sesión; se continúa sin él")
     try:
-        nuevo = grafo.invoke(
-            {
-                "messages": [HumanMessage(content=mensaje)],
-                "estudiante_id": sesion.estudiante_id,
-                "moodle_courseid": datos.course_id,
-                "tipo_interaccion": "reactiva",
-                "user_message": mensaje,
-            },
-            config={"configurable": {"thread_id": thread_id}},
-        )
+        r = responder(sesion.estudiante_id, datos.course_id, mensaje, turnos)
     except Exception as e:
         logger.exception("Falló el agente")
         raise HTTPException(502, "El tutor no pudo responder en este momento.") from e
 
-    respuesta = nuevo["messages"][-1].content
-    fase = nuevo.get("fase_srl_actual", "indefinida")
-    juez = nuevo.get("evaluacion_juez", {}).get("estado", "aprobado")
+    interaccion_id = None
     try:
-        execute(
-            """INSERT INTO interacciones_bot
-               (estudiante_id, moodle_courseid, mensaje_usuario, respuesta_agente, contexto_srl_inyectado)
-               VALUES (%s, %s, %s, %s, %s)""",
-            (sesion.estudiante_id, datos.course_id, mensaje, respuesta, fase),
-        )
+        interaccion_id = tutor_service.registrar_interaccion(
+            sesion.estudiante_id, datos.course_id, datos.session_id, mensaje, r)
     except Exception:
         logger.exception("No se pudo guardar la interacción")
-    return {"respuesta": respuesta, "fase": fase, "juez": juez}
+    return {"respuesta": r["respuesta"], "fase": r["fase"], "juez": r["juez"],
+            "interaccion_id": interaccion_id, "guardo_datos": bool(set(r["herramientas"]) & HERRAMIENTAS_ESCRITURA)}
+
+
+@app.get("/api/chat/saludo")
+def chat_saludo(course_id: int = Depends(curso_autorizado), sesion: Sesion = Depends(sesion_completa)):
+    """Mensaje inicial del tutor según la situación del estudiante (reglas, sin LLM)."""
+    est = lad_service.obtener_estudiante(sesion.estudiante_id) or {}
+    _, meta = lad_service.metas(sesion.estudiante_id, course_id)
+    prog = progreso_service.obtener_progreso(sesion.estudiante_id, course_id, meta)
+    lad = lad_service.obtener_lad(sesion.estudiante_id, course_id) or {}
+    try:
+        pendientes = tutor_service.compromisos(sesion.estudiante_id, course_id, solo_pendientes=True, limite=3)
+    except Exception:
+        logger.exception("No se pudieron leer los compromisos")
+        pendientes = []
+    return tutor_service.construir_saludo(
+        est.get("nombre"), prog, tutor_service.plazos(lad, datetime.now()), pendientes, date.today())
+
+
+@app.post("/api/chat/valoracion")
+def chat_valoracion(datos: ValoracionIn, sesion: Sesion = Depends(sesion_completa)):
+    if datos.valor not in (1, -1):
+        raise HTTPException(400, "La valoración debe ser 1 o -1.")
+    if not tutor_service.valorar_interaccion(sesion.estudiante_id, datos.interaccion_id, datos.valor):
+        raise HTTPException(404, "No se encontró esa respuesta.")
+    return {"ok": True}
 
 
 @app.get("/api/chat/historial")
