@@ -12,15 +12,14 @@ import json
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
-from core.config import settings
 from core.db import fetch_all, fetch_one
 
 ESTADOS_SCORM_OK = {"completed", "passed", "completado"}
 ESTADOS_QUIZ_OK = {"finished", "finalizado"}
 
-# Umbrales de riesgo SRL (proporción de la nota máxima)
-UMBRAL_RIESGO_ALTO = 0.64
-UMBRAL_RIESGO_MEDIO = 0.76
+# Umbrales de riesgo SRL (porcentaje de logro promedio en cuestionarios)
+UMBRAL_RIESGO_ALTO = 64
+UMBRAL_RIESGO_MEDIO = 76
 PROGRESO_MINIMO = 50
 
 META_NOTA_DEFECTO = 70.0
@@ -56,12 +55,13 @@ def quiz_completado(estado: Optional[str]) -> bool:
     return (estado or "").lower() in ESTADOS_QUIZ_OK
 
 
-def nivel_riesgo(promedio: float, progreso: int, hay_items: bool, nota_max: float) -> str:
+def nivel_riesgo(promedio_pct: float, progreso: int, hay_items: bool) -> str:
+    """promedio_pct: logro promedio en cuestionarios (0-100), cada uno sobre su propio máximo."""
     if not hay_items:
         return "medio"
-    if promedio < nota_max * UMBRAL_RIESGO_ALTO or progreso < PROGRESO_MINIMO:
+    if promedio_pct < UMBRAL_RIESGO_ALTO or progreso < PROGRESO_MINIMO:
         return "alto"
-    if promedio < nota_max * UMBRAL_RIESGO_MEDIO:
+    if promedio_pct < UMBRAL_RIESGO_MEDIO:
         return "medio"
     return "bajo"
 
@@ -154,10 +154,8 @@ def construir_lad(
     meta_nota: float,
     meta_minutos: int,
     ahora: Optional[datetime] = None,
-    nota_max: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Cálculo puro (sin BD) del LAD a partir de filas ya consultadas. Facilita las pruebas."""
-    nota_max = nota_max if nota_max is not None else settings.nota_max
     ahora = ahora or datetime.now()
     hace_7d = ahora - timedelta(days=7)
 
@@ -192,7 +190,7 @@ def construir_lad(
             "quiz_id": qid,
             "nombre": nombres_quiz.get(qid, f"Cuestionario {qid}"),
             "mejor_nota": 0.0,
-            "nota_maxima": nota_max,
+            "nota_maxima": 0.0,
             "intentos": 0,
             "minutos": 0.0,
             "completado": False,
@@ -200,10 +198,10 @@ def construir_lad(
             "ultima_fecha": None,
         })
         nota = float(f["nota"] or 0)
-        nmax = float(f["nota_maxima"] or 0) or nota_max
+        nmax = float(f["nota_maxima"] or 0)  # puntaje máximo propio del cuestionario (Moodle)
         minutos = float(f["minutos_usados"] or 0)
         q["mejor_nota"] = max(q["mejor_nota"], nota)
-        q["nota_maxima"] = nmax
+        q["nota_maxima"] = nmax or q["nota_maxima"]
         q["intentos"] += 1
         q["minutos"] += minutos
         q["completado"] = q["completado"] or quiz_completado(f["estado"])
@@ -276,9 +274,9 @@ def construir_lad(
     ]
 
     # Resumen
-    # Cada cuestionario se normaliza por su propio puntaje máximo (Moodle entrega sumgrades,
-    # que puede estar en escala 4, 10, etc.) y el promedio se expresa en la escala NOTA_MAX.
-    notas = [q["mejor_nota"] / q["nota_maxima"] * nota_max for q in quizzes_lista if q["nota_maxima"]]
+    # Cada cuestionario tiene su propio puntaje máximo en Moodle: el promedio se expresa como
+    # porcentaje de logro (0-100) para no mezclar escalas.
+    notas = [q["mejor_nota"] / q["nota_maxima"] * 100 for q in quizzes_lista if q["nota_maxima"]]
     promedio = sum(notas) / len(notas) if notas else 0.0
     quizzes_completados = sum(1 for q in quizzes_lista if q["completado"])
     quizzes_total = max(len(nombres_quiz), len(quizzes_lista))
@@ -334,7 +332,7 @@ def construir_lad(
         "estudiante": {"id": estudiante["id"], "anon_id": estudiante["anon_id"]},
         "course_id": course_id,
         "resumen": {
-            "promedio_quizzes": round(promedio, 1),
+            "promedio_quizzes_pct": round(promedio),
             "quizzes_completados": quizzes_completados,
             "quizzes_total": quizzes_total,
             "scorm_completados": scorm_completados,
@@ -345,8 +343,7 @@ def construir_lad(
             "tiempo_total_min": tiempo_scorm_min + tiempo_quiz_min,
             "tiempo_semana_min": round(min_semana, 1),
             "progreso": progreso,
-            "riesgo": nivel_riesgo(promedio, progreso, bool(items), nota_max),
-            "nota_max": nota_max,
+            "riesgo": nivel_riesgo(promedio, progreso, bool(items)),
             "meta_nota_porcentaje": meta_nota,
             "meta_minutos_semanales": meta_minutos,
         },
@@ -395,7 +392,7 @@ def resumen_texto(lad: Dict[str, Any]) -> str:
         "=== PANEL DE APRENDIZAJE DEL ESTUDIANTE ===",
         f"- SCORMs completados: {r['scorm_completados']}/{r['scorm_total']}",
         f"- Cuestionarios completados: {r['quizzes_completados']}/{r['quizzes_total']}",
-        f"- Promedio en cuestionarios: {r['promedio_quizzes']:.1f} (escala hasta {r['nota_max']:.0f})",
+        f"- Logro promedio en cuestionarios: {r['promedio_quizzes_pct']} % (mejor intento de cada uno)",
         f"- Tiempo total de estudio: {r['tiempo_total_min']} min "
         f"(SCORMs: {r['tiempo_scorm_min']} min, cuestionarios: {r['tiempo_quiz_min']} min)",
         f"- Tiempo en los últimos 7 días: {r['tiempo_semana_min']} min "
@@ -412,6 +409,6 @@ def resumen_texto(lad: Dict[str, Any]) -> str:
     hechos = [q for q in lad["quizzes"] if q["intentos"]]
     if hechos:
         lineas += ["", "Cuestionarios rendidos (mejor nota):"]
-        lineas += [f"  * {q['nombre']}: {q['mejor_nota']:.1f}/{q['nota_maxima']:.1f} en {q['intentos']} intento(s)"
+        lineas += [f"  * {q['nombre']}: {q['mejor_nota']:g}/{q['nota_maxima']:g} puntos en {q['intentos']} intento(s)"
                    for q in hechos]
     return "\n".join(lineas)

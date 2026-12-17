@@ -25,7 +25,7 @@ def test_construir_lad_basico():
         {"moodle_scormid": 70, "numero_intento": 2, "estado": "completed", "tiempo_invertido_segundos": 180,
          "puntaje": 80, "suspend_data": '{"results":{"a":true,"b":false}}', "fecha_registro": datetime(2026, 12, 14)},
     ]
-    lad = construir_lad({"id": 3, "anon_id": "usr-x"}, 5, catalogo, [], quiz, scorm, 70.0, 60, ahora=AHORA, nota_max=7)
+    lad = construir_lad({"id": 3, "anon_id": "usr-x"}, 5, catalogo, [], quiz, scorm, 70.0, 60, ahora=AHORA)
     r = lad["resumen"]
     assert r["quizzes_completados"] == 1 and r["scorm_completados"] == 1
     assert r["progreso"] == 67  # 2 de 3 actividades
@@ -36,11 +36,14 @@ def test_construir_lad_basico():
     assert unidades[1]["completados"] == 1 and unidades[2]["pendientes"] == 1
 
 
-def test_promedio_normaliza_escala_de_cada_cuestionario():
-    # 3/4 (75 %) en escala 7 = 5,25 -> riesgo medio, no "alto" por comparar 3 con 7
-    catalogo = [{"tipo": "quiz", "instancia_id": 1, "nombre": "Q", "seccion_numero": 1, "seccion_nombre": "U1", "fecha_cierre": 0}]
+def test_promedio_en_porcentaje_segun_maximo_de_cada_cuestionario():
+    # 3/4 (75 %) y 8/10 (80 %): el promedio es 78 %, sin escala fija de notas
+    catalogo = [{"tipo": "quiz", "instancia_id": i, "nombre": f"Q{i}", "seccion_numero": 1,
+                 "seccion_nombre": "U1", "fecha_cierre": 0} for i in (1, 2)]
     quiz = [{"moodle_quizid": 1, "numero_intento": 1, "estado": "finished", "nota": 3, "nota_maxima": 4,
+             "minutos_usados": 10, "fecha_registro": AHORA},
+            {"moodle_quizid": 2, "numero_intento": 1, "estado": "finished", "nota": 8, "nota_maxima": 10,
              "minutos_usados": 10, "fecha_registro": AHORA}]
-    lad = construir_lad({"id": 3, "anon_id": "usr-x"}, 5, catalogo, [], quiz, [], 70.0, 60, ahora=AHORA, nota_max=7)
-    assert lad["resumen"]["promedio_quizzes"] == 5.2 or lad["resumen"]["promedio_quizzes"] == 5.3
-    assert lad["resumen"]["riesgo"] == "medio"
+    lad = construir_lad({"id": 3, "anon_id": "usr-x"}, 5, catalogo, [], quiz, [], 70.0, 60, ahora=AHORA)
+    assert lad["resumen"]["promedio_quizzes_pct"] == 78
+    assert lad["resumen"]["riesgo"] == "bajo"  # 77,5 % >= umbral medio (76 %)

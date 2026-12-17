@@ -43,12 +43,6 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
-def _env_float(name: str, default: float) -> float:
-    try:
-        return float(_env(name, str(default)))
-    except ValueError:
-        logger.warning("Variable %s no es un número válido; se usa %s", name, default)
-        return default
 
 
 def _env_list(name: str, default: str) -> List[str]:
@@ -91,7 +85,6 @@ class Settings:
     password_min_len: int = field(default_factory=lambda: _env_int("PASSWORD_MIN_LEN", 8))
 
     # Reglas del panel (LAD)
-    nota_max: float = field(default_factory=lambda: _env_float("NOTA_MAX", 7.0))
     cohorte_min: int = field(default_factory=lambda: _env_int("COHORTE_MIN", 5))
     zona_horaria: str = field(default_factory=lambda: _env("ZONA_HORARIA", "America/Santiago"))
 

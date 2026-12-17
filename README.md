@@ -100,7 +100,6 @@ Todas se leen en `backend/core/config.py`. Plantilla completa: [`backend/.env.ex
 | `AUTH_SECRET` | Secreto para firmar tokens (**obligatorio en el VPS**) | temporal |
 | `TOKEN_TTL_MIN` | Duración de la sesión (min) | `480` |
 | `PASSWORD_MIN_LEN` | Largo mínimo de contraseña | `8` |
-| `NOTA_MAX` | Escala de notas de los cuestionarios | `7` |
 | `COHORTE_MIN` | Mínimo de estudiantes para mostrar la comparación | `5` |
 | `CORS_ORIGINS` | Orígenes permitidos si el frontend se sirve aparte | localhost |
 
