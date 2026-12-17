@@ -25,3 +25,6 @@ backend/scorm_descargas/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Documentación interna (solo local)
+docs/
