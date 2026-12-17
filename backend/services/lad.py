@@ -165,7 +165,11 @@ def construir_lad(
     nombres_scorm: Dict[int, str] = {}
     cierres_quiz: Dict[int, int] = {}
     catalogo_scorm: List[Dict[str, Any]] = []
+    seccion_de: Dict[tuple, Dict[str, Any]] = {}
     for act in catalogo:
+        num = int(act.get("seccion_numero") or 0)
+        seccion_de[(act["tipo"], act["instancia_id"])] = {
+            "seccion_numero": num, "seccion": nombre_seccion(num, act.get("seccion_nombre"))}
         if act["tipo"] == "quiz":
             nombres_quiz[act["instancia_id"]] = act["nombre"]
             cierres_quiz[act["instancia_id"]] = int(act.get("fecha_cierre") or 0)
@@ -216,6 +220,7 @@ def construir_lad(
             "nota_maxima": nmax,
             "minutos": minutos,
             "fecha": fecha_iso(f["fecha_registro"]),
+            **seccion_de.get(("quiz", qid), {"seccion_numero": 0, "seccion": "General"}),
         })
     quizzes_lista = sorted(quizzes.values(), key=lambda q: q["quiz_id"])
 
@@ -252,6 +257,7 @@ def construir_lad(
             "answers": sd["answers"],
             "results": sd["results"],
             "fecha": fecha_iso(f["fecha_registro"]),
+            **seccion_de.get(("scorm", sid), {"seccion_numero": 0, "seccion": "General"}),
         })
     scorm_lista = [
         {

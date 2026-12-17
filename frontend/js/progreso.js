@@ -80,7 +80,7 @@ window.Progreso = (function () {
     var sub = pp < -5
       ? "Una sesión corta esta semana te acerca. El " + c.pct_companeros_activos_semana + "% del curso ya estudió esta semana."
       : "El " + c.pct_companeros_activos_semana + "% de tus compañeros estudió esta semana.";
-    $("socialSub").textContent = sub + " (" + c.n_estudiantes + " estudiantes)";
+    $("socialSub").textContent = sub;
   }
 
   // ---------------------------------------------------------------- calendario

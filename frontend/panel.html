@@ -75,7 +75,7 @@
         </article>
 
         <article class="kpi kpi-social" id="kpiSocial">
-          <div class="kpi-head"><span class="eyebrow">Tu curso</span><span class="pill" title="Solo se usan promedios anónimos del curso">Anónimo</span></div>
+          <div class="kpi-head"><span class="eyebrow">Tu curso</span></div>
           <p class="social-headline" id="socialHeadline">—</p>
           <div class="social-bar" id="socialBar" aria-hidden="true">
             <span class="social-track"></span>
@@ -91,7 +91,7 @@
         <div class="card-head">
           <div>
             <h2 id="hConstancia">Constancia</h2>
-            <p class="card-legend">Mes anterior, actual y siguiente. Cada cuadro es un día: más intenso = más minutos de estudio.</p>
+            <p class="card-legend">Cada cuadro es un día: más intenso = más minutos de estudio.</p>
           </div>
           <div class="heat-legend" aria-hidden="true">
             <span>Menos</span><i class="h0"></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i><span>Más</span>
@@ -116,29 +116,33 @@
 
       <section class="grid-2">
         <article class="card">
-          <div class="card-head"><div><h3>Rendimiento por intento</h3><p class="card-legend">Logro (%) por actividad e intento</p></div></div>
-          <div class="canvas-wrap"><canvas id="chart-evolucion"></canvas></div>
-        </article>
-        <article class="card">
-          <div class="card-head"><div><h3>Tiempo por actividad</h3><p class="card-legend">Relleno: SCORM · Contorno: cuestionario</p></div></div>
-          <div class="canvas-wrap"><canvas id="chart-tiempo"></canvas></div>
-        </article>
-      </section>
-
-      <section class="card">
           <div class="card-head">
             <div><h3>Preguntas por intento</h3><p class="card-legend">Aciertos y errores en cada SCORM</p></div>
             <label class="sr-only" for="scorm-select">Recurso</label>
             <select id="scorm-select" class="input input-sm"></select>
           </div>
           <div class="table-wrap"><table><thead id="matrix-head"></thead><tbody id="matrix-body"></tbody></table></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><div><h3>Tiempo por actividad</h3><p class="card-legend">Tiempo acumulado en todos los intentos · Relleno: SCORM · Contorno: cuestionario</p></div></div>
+          <div class="filters"><label class="filter"><span>Tipo</span><select id="tiempo-tipo" class="input input-sm"><option value="todos">Todos</option><option value="scorm">SCORM</option><option value="quiz">Cuestionarios</option></select></label><label class="filter"><span>Sección</span><select id="tiempo-seccion" class="input input-sm"><option value="todas">Todas las secciones</option></select></label><label class="filter"><span>Orden</span><select id="tiempo-orden" class="input input-sm"><option value="mayor">Más tiempo primero</option><option value="menor">Menos tiempo primero</option><option value="curso">Orden del curso</option></select></label></div>
+          <p class="chart-info" id="tiempo-info"></p>
+          <div class="chart-scroll-y"><div class="canvas-wrap"><canvas id="chart-tiempo"></canvas></div></div>
+        </article>
       </section>
 
       <section class="card">
-        <div class="card-head"><div><h3>Bitácora de intentos</h3><p class="card-legend">SCORMs y cuestionarios, del más reciente al más antiguo</p></div></div>
+        <div class="card-head"><div><h3>Rendimiento por intento</h3><p class="card-legend">Logro (%) por actividad e intento</p></div></div>
+        <div class="filters"><label class="filter"><span>Tipo</span><select id="evo-tipo" class="input input-sm"><option value="todos">Todos</option><option value="scorm">SCORM</option><option value="quiz">Cuestionarios</option></select></label><label class="filter"><span>Sección</span><select id="evo-seccion" class="input input-sm"><option value="todas">Todas las secciones</option></select></label><label class="filter"><span>Intentos</span><select id="evo-intentos" class="input input-sm"><option value="todos">Todos</option><option value="ultimo">Solo el último</option><option value="mejor">Solo el mejor</option></select></label></div>
+        <p class="chart-info" id="evo-info"></p>
+        <div class="chart-scroll-x"><div class="canvas-wrap canvas-tall"><canvas id="chart-evolucion"></canvas></div></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><div><h3>Bitácora de intentos</h3><p class="card-legend">SCORMs y cuestionarios. Haz clic en un título para ordenar.</p></div></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Fecha</th><th>Tipo</th><th>Actividad</th><th>Intento</th><th>Estado</th><th>Resultado</th><th>Tiempo</th></tr></thead>
+            <thead id="log-head"><tr><th data-col="fecha" aria-sort="none"><button type="button" class="th-sort">Fecha <span class="sort-arrow" aria-hidden="true">↕</span></button></th><th data-col="tipo" aria-sort="none"><button type="button" class="th-sort">Tipo <span class="sort-arrow" aria-hidden="true">↕</span></button></th><th data-col="actividad" aria-sort="none"><button type="button" class="th-sort">Actividad <span class="sort-arrow" aria-hidden="true">↕</span></button></th><th>Intento</th><th data-col="estado" aria-sort="none"><button type="button" class="th-sort">Estado <span class="sort-arrow" aria-hidden="true">↕</span></button></th><th>Resultado</th><th data-col="tiempo" aria-sort="none"><button type="button" class="th-sort">Tiempo <span class="sort-arrow" aria-hidden="true">↕</span></button></th></tr></thead>
             <tbody id="log-body"></tbody>
           </table>
         </div>
