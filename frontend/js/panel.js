@@ -40,6 +40,13 @@
     if (cur) lines.push(cur);
     return lines.length > 1 ? lines : (lines[0] || "");
   }
+  // Etiqueta de eje en a lo más `n` líneas (siempre un arreglo); si no cabe, termina en «…»
+  function etiqueta(str, max, n) {
+    var l = wrapLabel(str, max);
+    l = Array.isArray(l) ? l : [l];
+    if (l.length > n) { l = l.slice(0, n); l[n - 1] = l[n - 1].replace(/\s*\S{0,2}$/, "") + "…"; }
+    return l;
+  }
   function metrics(results) {
     var v = Object.keys(results || {}).map(function (k) { return results[k]; });
     var ok = v.filter(function (x) { return x === true; }).length;
@@ -198,7 +205,7 @@
 
     chartEvol = new Chart(canvas, {
       type: "bar",
-      data: { labels: items.map(function (g) { return wrapLabel(g.nombre, 14).slice(0, 3); }), datasets: datasets },
+      data: { labels: items.map(function (g) { return etiqueta(g.nombre, 14, 3); }), datasets: datasets },
       options: {
         responsive: true, maintainAspectRatio: false,
         scales: {
@@ -236,7 +243,7 @@
     chartTiempo = new Chart(canvas, {
       type: "bar",
       data: {
-        labels: items.map(function (g) { return wrapLabel(g.nombre, 26).slice(0, 2); }),
+        labels: items.map(function (g) { return etiqueta(g.nombre, 26, 2); }),
         datasets: [{
           data: items.map(function (g) { return Number((g.seg / 60).toFixed(2)); }),
           backgroundColor: items.map(function (g) { return g.tipo === "quiz" ? T.alpha(T.series[2], 0.12) : T.primary; }),
