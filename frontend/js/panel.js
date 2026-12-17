@@ -81,14 +81,14 @@
     $("progressPct").textContent = p;
     $("ringFill").setAttribute("stroke-dasharray", p + " 100");
     $("progressSub").innerHTML = "<strong>" + done + " de " + all + "</strong> actividades · " +
-      r.scorm_completados + "/" + r.scorm_total + " SCORMs · " + r.quizzes_completados + "/" + r.quizzes_total + " cuestionarios";
+      r.scorm_completados + "/" + r.scorm_total + " SCORMs<br>" + r.quizzes_completados + "/" + r.quizzes_total + " cuestionarios";
   }
 
   function renderHero(prog) {
     var curso = cursos.filter(function (c) { return c.course_id === courseId; })[0];
     var nombre = (curso && (curso.nombre_completo || curso.nombre_corto)) || "Curso " + courseId;
     $("courseName").textContent = nombre;
-    $("heroTitle").textContent = "Tu progreso en " + ((curso && curso.nombre_corto) || nombre);
+    $("heroTitle").textContent = "Tu progreso en " + nombre;
     var r = prog.rachas, s = prog.semana, nota;
     if (!s.actual.intentos && !r.actual) nota = "Un buen comienzo: define tu meta semanal y abre el primer módulo pendiente.";
     else if (s.avance_meta_pct >= 100) nota = "Cumpliste tu meta semanal. Revisa qué te funcionó para repetirlo la próxima semana.";
@@ -105,83 +105,180 @@
     };
   }
 
-  function renderCharts() {
+  // Filtros de los gráficos: tipo, sección y (según el gráfico) intentos u orden
+  var filtros = { evo: { tipo: "todos", seccion: "todas", intentos: "todos" }, tiempo: { tipo: "todos", seccion: "todas", orden: "mayor" } };
+
+  // Une SCORM y cuestionarios en una lista de intentos con forma común
+  function intentosUnificados() {
+    return data.intentos_scorm.map(function (a) {
+      var m = metrics(a.results);
+      return { key: "s" + a.scorm_id, tipo: "scorm", nombre: a.nombre, intento: a.intento, pct: m.total ? m.pct : null,
+        raw: m.total ? m.ok + "/" + m.total + " aciertos" : "sin preguntas respondidas", seg: Number(a.segundos) || 0,
+        seccion: a.seccion || "General", seccionNum: a.seccion_numero || 0 };
+    }).concat(data.intentos_quiz.map(function (a) {
+      return { key: "q" + a.quiz_id, tipo: "quiz", nombre: a.nombre, intento: a.intento, pct: quizPct(a),
+        raw: fmtPuntos(a.nota) + "/" + fmtPuntos(a.nota_maxima) + " aciertos", seg: (Number(a.minutos) || 0) * 60,
+        seccion: a.seccion || "General", seccionNum: a.seccion_numero || 0 };
+    }));
+  }
+
+  function aplicarFiltros(lista, f) {
+    return lista.filter(function (x) {
+      return (f.tipo === "todos" || x.tipo === f.tipo) && (f.seccion === "todas" || x.seccion === f.seccion);
+    });
+  }
+
+  // Agrupa intentos por actividad, en el orden del curso (sección y luego nombre)
+  function agrupar(lista) {
+    var g = {}, orden = [];
+    lista.forEach(function (x) {
+      if (!g[x.key]) { g[x.key] = { key: x.key, tipo: x.tipo, nombre: x.nombre, seccion: x.seccion, seccionNum: x.seccionNum, att: {}, seg: 0 }; orden.push(x.key); }
+      g[x.key].att[x.intento] = x;
+      g[x.key].seg += x.seg;
+    });
+    return orden.map(function (k) { return g[k]; }).sort(function (a, b) {
+      return (a.seccionNum - b.seccionNum) || a.nombre.localeCompare(b.nombre, "es");
+    });
+  }
+
+  function llenarFiltros() {
+    var secciones = {};
+    intentosUnificados().forEach(function (x) { secciones[x.seccion] = x.seccionNum; });
+    var ops = '<option value="todas">Todas las secciones</option>' + Object.keys(secciones)
+      .sort(function (a, b) { return secciones[a] - secciones[b]; })
+      .map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + "</option>"; }).join("");
+    ["evo-seccion", "tiempo-seccion"].forEach(function (id) {
+      var sel = $(id), actual = sel.value;
+      sel.innerHTML = ops;
+      sel.value = secciones.hasOwnProperty(actual) ? actual : "todas";
+    });
+    filtros.evo.seccion = $("evo-seccion").value;
+    filtros.tiempo.seccion = $("tiempo-seccion").value;
+  }
+
+  function vacio(canvas, info, texto) {
+    canvas.parentElement.hidden = true;
+    info.textContent = texto;
+  }
+
+  function renderEvolucion() {
     if (!window.Chart) return;
-    var groups = {}, order = [];
-    function put(key, nombre, intento, p, raw) {
-      if (!groups[key]) { groups[key] = { full: nombre, tick: wrapLabel(nombre, 16), att: {} }; order.push(key); }
-      groups[key].att[intento] = { pct: p, raw: raw };
-    }
-    data.intentos_scorm.forEach(function (a) { var m = metrics(a.results); put("s" + a.scorm_id, a.nombre, a.intento, m.pct, m.ok + "/" + m.total + " aciertos"); });
-    data.intentos_quiz.forEach(function (a) { put("q" + a.quiz_id, a.nombre, a.intento, quizPct(a), fmtPuntos(a.nota) + "/" + fmtPuntos(a.nota_maxima) + " aciertos"); });
-    var items = order.map(function (k) { return groups[k]; });
-    var maxInt = Math.min(5, items.reduce(function (m, g) { return Math.max(m, Math.max.apply(null, Object.keys(g.att).map(Number))); }, 1));
+    var f = filtros.evo, canvas = $("chart-evolucion"), info = $("evo-info");
+    var items = agrupar(aplicarFiltros(intentosUnificados(), f).filter(function (x) { return x.pct != null; }));
+    // Intentos a mostrar por actividad
+    items.forEach(function (g) {
+      var nums = Object.keys(g.att).map(Number).sort(function (a, b) { return a - b; });
+      if (f.intentos === "ultimo") nums = nums.slice(-1);
+      else if (f.intentos === "mejor") nums = [nums.reduce(function (m, n) { return g.att[n].pct > g.att[m].pct ? n : m; }, nums[0])];
+      g.mostrar = nums;
+    });
+    if (chartEvol) { chartEvol.destroy(); chartEvol = null; }
+    if (!items.length) return vacio(canvas, info, "No hay intentos con resultados para este filtro.");
+    canvas.parentElement.hidden = false;
+
+    var resumen = f.intentos === "todos";
+    var maxInt = resumen ? items.reduce(function (m, g) { return Math.max(m, g.mostrar.length ? g.mostrar[g.mostrar.length - 1] : 1); }, 1) : 1;
     var datasets = [];
     for (var n = 1; n <= maxInt; n++) {
       (function (n) {
-        var a = maxInt === 1 ? 1 : 0.35 + 0.65 * (n - 1) / (maxInt - 1);
+        var alfa = maxInt === 1 ? 1 : 0.3 + 0.7 * (n - 1) / (maxInt - 1);
         datasets.push({
-          label: "Intento " + n,
-          data: items.map(function (g) { return g.att[n] ? g.att[n].pct : null; }),
-          backgroundColor: T.alpha(T.primary, a.toFixed(2)), borderRadius: 4, maxBarThickness: 30
+          label: resumen ? "Intento " + n : (f.intentos === "ultimo" ? "Último intento" : "Mejor intento"),
+          data: items.map(function (g) { var k = resumen ? n : g.mostrar[0]; return g.att[k] ? g.att[k].pct : null; }),
+          backgroundColor: T.alpha(T.primary, alfa.toFixed(2)), borderRadius: 4, maxBarThickness: 26
         });
       })(n);
     }
-    if (chartEvol) chartEvol.destroy();
-    chartEvol = new Chart($("chart-evolucion"), {
+    // Ancho fijo por actividad: si no caben, el gráfico se desplaza horizontalmente
+    var porGrupo = Math.max(72, maxInt * 16 + 36);
+    var wrap = canvas.parentElement;
+    wrap.style.width = Math.max(wrap.parentElement.clientWidth, items.length * porGrupo + 60) + "px";
+    info.textContent = items.length + " " + (items.length === 1 ? "actividad" : "actividades") +
+      (items.length * porGrupo + 60 > wrap.parentElement.clientWidth ? " · desliza para ver más" : "");
+
+    chartEvol = new Chart(canvas, {
       type: "bar",
-      data: { labels: items.map(function (g) { return g.tick; }), datasets: datasets },
+      data: { labels: items.map(function (g) { return wrapLabel(g.nombre, 14).slice(0, 3); }), datasets: datasets },
       options: {
         responsive: true, maintainAspectRatio: false,
         scales: {
           y: { beginAtZero: true, max: 100, grid: { color: T.line }, border: { display: false }, ticks: { callback: function (v) { return v + "%"; } } },
-          x: { grid: { display: false }, ticks: { autoSkip: false, color: T.ink, maxRotation: 0 } }
+          x: { grid: { display: false }, ticks: { autoSkip: false, color: T.ink, maxRotation: 0, font: { size: 11 } } }
         },
         plugins: {
-          legend: { position: "bottom", labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true } },
+          legend: { display: maxInt <= 8, position: "bottom", labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true } },
           tooltip: Object.assign(tooltip(), { callbacks: {
-            title: function (c) { return items[c[0].dataIndex].full; },
-            label: function (c) { var i = items[c.dataIndex].att[c.datasetIndex + 1]; return i ? " Intento " + (c.datasetIndex + 1) + ": " + i.pct + "% (" + i.raw + ")" : ""; }
-          } })
-        }
-      }
-    });
-
-    var tAct = [], tSc = {}, tQz = {};
-    data.intentos_scorm.forEach(function (a) { (tSc[a.scorm_id] = tSc[a.scorm_id] || { nombre: a.nombre, seg: 0 }).seg += Number(a.segundos) || 0; });
-    data.intentos_quiz.forEach(function (a) { (tQz[a.quiz_id] = tQz[a.quiz_id] || { nombre: a.nombre, seg: 0 }).seg += (Number(a.minutos) || 0) * 60; });
-    Object.keys(tSc).forEach(function (k) { tAct.push({ full: tSc[k].nombre, tick: wrapLabel(tSc[k].nombre, 22), seg: tSc[k].seg, q: false }); });
-    Object.keys(tQz).forEach(function (k) { tAct.push({ full: tQz[k].nombre, tick: wrapLabel(tQz[k].nombre, 22), seg: tQz[k].seg, q: true }); });
-    var canvas = $("chart-tiempo");
-    canvas.parentElement.style.height = Math.max(260, tAct.length * 44 + 40) + "px";
-    if (chartTiempo) chartTiempo.destroy();
-    chartTiempo = new Chart(canvas, {
-      type: "bar",
-      data: {
-        labels: tAct.map(function (a) { return a.tick; }),
-        datasets: [{
-          data: tAct.map(function (a) { return Number((a.seg / 60).toFixed(2)); }),
-          backgroundColor: tAct.map(function (a) { return a.q ? T.alpha(T.series[2], 0.12) : T.primary; }),
-          borderColor: tAct.map(function (a) { return a.q ? T.series[2] : T.primary; }),
-          borderWidth: 1.5, borderRadius: 4, maxBarThickness: 20
-        }]
-      },
-      options: {
-        indexAxis: "y", responsive: true, maintainAspectRatio: false,
-        scales: {
-          x: { beginAtZero: true, grid: { color: T.line }, border: { display: false }, title: { display: true, text: "Minutos" } },
-          y: { grid: { display: false }, ticks: { autoSkip: false, color: T.ink } }
-        },
-        plugins: {
-          legend: { display: false },
-          tooltip: Object.assign(tooltip(), { callbacks: {
-            title: function (c) { return tAct[c[0].dataIndex].full; },
-            label: function (c) { return " Tiempo acumulado: " + fmtTiempo(tAct[c.dataIndex].seg); }
+            title: function (c) { var g = items[c[0].dataIndex]; return g.nombre + " (" + (g.tipo === "quiz" ? "cuestionario" : "SCORM") + ")"; },
+            label: function (c) {
+              var g = items[c.dataIndex], k = resumen ? c.datasetIndex + 1 : g.mostrar[0], i = g.att[k];
+              return i ? " Intento " + k + ": " + i.pct + "% (" + i.raw + ")" : "";
+            }
           } })
         }
       }
     });
   }
+
+  function renderTiempo() {
+    if (!window.Chart) return;
+    var f = filtros.tiempo, canvas = $("chart-tiempo"), info = $("tiempo-info");
+    var items = agrupar(aplicarFiltros(intentosUnificados(), f));
+    if (f.orden === "mayor") items.sort(function (a, b) { return b.seg - a.seg; });
+    else if (f.orden === "menor") items.sort(function (a, b) { return a.seg - b.seg; });
+    if (chartTiempo) { chartTiempo.destroy(); chartTiempo = null; }
+    if (!items.length) return vacio(canvas, info, "No hay actividades para este filtro.");
+    canvas.parentElement.hidden = false;
+    var total = items.reduce(function (s, g) { return s + g.seg; }, 0);
+    info.textContent = items.length + " " + (items.length === 1 ? "actividad" : "actividades") + " · " + fmtTiempo(total) + " en total";
+    // Alto fijo por barra: con muchas actividades la lista se desplaza verticalmente
+    canvas.parentElement.style.height = Math.max(220, items.length * 34 + 50) + "px";
+
+    chartTiempo = new Chart(canvas, {
+      type: "bar",
+      data: {
+        labels: items.map(function (g) { return wrapLabel(g.nombre, 26).slice(0, 2); }),
+        datasets: [{
+          data: items.map(function (g) { return Number((g.seg / 60).toFixed(2)); }),
+          backgroundColor: items.map(function (g) { return g.tipo === "quiz" ? T.alpha(T.series[2], 0.12) : T.primary; }),
+          borderColor: items.map(function (g) { return g.tipo === "quiz" ? T.series[2] : T.primary; }),
+          borderWidth: 1.5, borderRadius: 4, maxBarThickness: 18
+        }]
+      },
+      options: {
+        indexAxis: "y", responsive: true, maintainAspectRatio: false,
+        scales: {
+          x: { position: "top", beginAtZero: true, grid: { color: T.line }, border: { display: false }, title: { display: true, text: "Minutos" } },
+          y: { grid: { display: false }, ticks: { autoSkip: false, color: T.ink, font: { size: 11 } } }
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: Object.assign(tooltip(), { callbacks: {
+            title: function (c) { return items[c[0].dataIndex].nombre; },
+            label: function (c) {
+              var g = items[c.dataIndex], n = Object.keys(g.att).length;
+              return " " + fmtTiempo(g.seg) + " en " + n + " " + (n === 1 ? "intento" : "intentos");
+            }
+          } })
+        }
+      }
+    });
+  }
+
+  function renderCharts() { llenarFiltros(); renderEvolucion(); renderTiempo(); }
+
+  var resizeEvo = null;
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeEvo);
+    resizeEvo = setTimeout(function () { if (data) renderEvolucion(); }, 200);
+  });
+
+  [["evo-tipo", "evo", "tipo"], ["evo-seccion", "evo", "seccion"], ["evo-intentos", "evo", "intentos"],
+   ["tiempo-tipo", "tiempo", "tipo"], ["tiempo-seccion", "tiempo", "seccion"], ["tiempo-orden", "tiempo", "orden"]].forEach(function (c) {
+    $(c[0]).addEventListener("change", function () {
+      filtros[c[1]][c[2]] = this.value;
+      if (c[1] === "evo") renderEvolucion(); else renderTiempo();
+    });
+  });
 
   // ---------------------------------------------------------------- matriz pregunta × intento
   function renderMatrix() {
@@ -225,23 +322,49 @@
   }
 
   // ---------------------------------------------------------------- bitácora
-  function renderLog() {
-    var rows = data.intentos_scorm.map(function (a) {
+  var orden = { col: "fecha", dir: "desc" };
+  var COMPARAR = {
+    fecha: function (a, b) { return String(a.fecha || "").localeCompare(String(b.fecha || "")); },
+    tipo: function (a, b) { return a.tipo.localeCompare(b.tipo, "es"); },
+    actividad: function (a, b) { return a.actividad.localeCompare(b.actividad, "es") || a.intento - b.intento; },
+    estado: function (a, b) { return a.estadoTexto.localeCompare(b.estadoTexto, "es"); },
+    tiempo: function (a, b) { return a.segundos - b.segundos; }
+  };
+
+  function filasBitacora() {
+    return data.intentos_scorm.map(function (a) {
       var m = metrics(a.results);
-      return { fecha: a.fecha, tipo: "SCORM", actividad: a.nombre, intento: a.intento, estado: a.estado,
-        resultado: m.total ? m.ok + " / " + m.total + " aciertos (" + m.pct + "%)" : "Sin preguntas respondidas", tiempo: fmtTiempo(a.segundos) };
+      return { fecha: a.fecha, tipo: "SCORM", actividad: a.nombre, intento: a.intento, estado: a.estado, segundos: Number(a.segundos) || 0,
+        resultado: m.total ? m.ok + " / " + m.total + " aciertos (" + m.pct + "%)" : "Sin preguntas respondidas" };
     }).concat(data.intentos_quiz.map(function (a) {
-      return { fecha: a.fecha, tipo: "Cuestionario", actividad: a.nombre, intento: a.intento, estado: a.estado,
-        resultado: fmtPuntos(a.nota) + " / " + fmtPuntos(a.nota_maxima) + " aciertos (" + quizPct(a) + "%)", tiempo: fmtTiempo(a.minutos * 60) };
-    }));
-    rows.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
+      return { fecha: a.fecha, tipo: "Cuestionario", actividad: a.nombre, intento: a.intento, estado: a.estado, segundos: (Number(a.minutos) || 0) * 60,
+        resultado: fmtPuntos(a.nota) + " / " + fmtPuntos(a.nota_maxima) + " aciertos (" + quizPct(a) + "%)" };
+    })).map(function (r) { r.st = traducirEstado(r.estado); r.estadoTexto = r.st.texto; return r; });
+  }
+
+  function renderLog() {
+    var rows = filasBitacora(), signo = orden.dir === "asc" ? 1 : -1, cmp = COMPARAR[orden.col];
+    rows.sort(function (a, b) { return signo * cmp(a, b) || COMPARAR.fecha(b, a); });
+    document.querySelectorAll("#log-head th[data-col]").forEach(function (th) {
+      var activa = th.dataset.col === orden.col;
+      th.setAttribute("aria-sort", activa ? (orden.dir === "asc" ? "ascending" : "descending") : "none");
+      th.querySelector(".sort-arrow").textContent = activa ? (orden.dir === "asc" ? "▲" : "▼") : "↕";
+    });
     $("log-body").innerHTML = rows.length ? rows.map(function (r) {
-      var st = traducirEstado(r.estado);
       return "<tr><td>" + fechaHtml(r.fecha) + '</td><td><span class="pill' + (r.tipo === "Cuestionario" ? " primary" : "") + '">' + r.tipo + "</span></td>" +
-        "<td>" + esc(r.actividad) + '</td><td class="center num">' + r.intento + '</td><td><span class="pill' + (st.done ? " ok" : " warn") + '">' + esc(st.texto) + "</span></td>" +
-        '<td class="num">' + esc(r.resultado) + '</td><td class="num muted">' + esc(r.tiempo) + "</td></tr>";
+        "<td>" + esc(r.actividad) + '</td><td class="center num">' + r.intento + '</td><td><span class="pill' + (r.st.done ? " ok" : " warn") + '">' + esc(r.st.texto) + "</span></td>" +
+        '<td class="num">' + esc(r.resultado) + '</td><td class="num muted">' + esc(fmtTiempo(r.segundos)) + "</td></tr>";
     }).join("") : '<tr><td colspan="7" class="empty">Aún no hay intentos registrados.</td></tr>';
   }
+
+  document.querySelectorAll("#log-head th[data-col] button").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var col = btn.parentElement.dataset.col;
+      if (orden.col === col) orden.dir = orden.dir === "asc" ? "desc" : "asc";
+      else orden = { col: col, dir: col === "fecha" || col === "tiempo" ? "desc" : "asc" };
+      renderLog();
+    });
+  });
 
   // ---------------------------------------------------------------- metas
   function abrirMeta() {

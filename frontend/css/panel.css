@@ -143,6 +143,17 @@
 
 /* ---------- Gráficos y tablas ---------- */
 .canvas-wrap { position: relative; height: 260px; }
+.canvas-wrap.canvas-tall { height: 300px; min-width: 100%; }
+.filters { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-2); }
+.filter { display: grid; gap: 2px; font-size: var(--fs-xs); color: var(--color-ink-soft); }
+.filter > span { font-family: var(--font-heading); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-size: 10px; }
+.chart-info { font-size: var(--fs-xs); color: var(--color-ink-muted); margin: 0 0 var(--space-2); min-height: 1em; }
+.chart-scroll-x { overflow-x: auto; padding-bottom: var(--space-2); }
+.chart-scroll-y { max-height: 360px; overflow-y: auto; }
+.th-sort { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.th-sort:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 2px; }
+.th-sort .sort-arrow { font-size: 10px; color: var(--color-ink-muted); }
+th[aria-sort="ascending"] .sort-arrow, th[aria-sort="descending"] .sort-arrow { color: var(--color-primary-strong); }
 .input-sm { min-height: 34px; width: auto; max-width: 260px; font-size: var(--fs-sm); }
 .table-wrap { overflow: auto; max-height: 380px; }
 table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }

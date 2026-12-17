@@ -62,13 +62,13 @@
   function mockLad() {
     var sd = function (r) { return { key: "guia", pantalla: "cierre", answers: {}, results: r }; };
     var S = [], Q = [];
-    var addS = function (id, nom, n, est, seg, res, f) { var d = sd(res); S.push({ scorm_id: id, nombre: nom, intento: n, estado: est, segundos: seg, key: d.key, pantalla: d.pantalla, answers: d.answers, results: d.results, fecha: f }); };
+    var addS = function (id, nom, n, est, seg, res, f) { var d = sd(res); S.push({ scorm_id: id, nombre: nom, intento: n, estado: est, segundos: seg, key: d.key, pantalla: d.pantalla, answers: d.answers, results: d.results, fecha: f, seccion_numero: id === 70 ? 2 : 3, seccion: id === 70 ? "Unidad 2 · Derivadas" : "Unidad 3 · Regla de la cadena" }); };
     addS(70, "Guía 1 · Álgebra de derivadas", 1, "completed", 640, { "q-lineal": true, "q-constante": true, "q-producto": true, "q-cociente": false, "q-trig": false }, "2026-11-19 10:00:53");
     addS(70, "Guía 1 · Álgebra de derivadas", 2, "completed", 410, { "q-lineal": true, "q-constante": true, "q-producto": true, "q-cociente": true, "q-trig": true }, "2026-11-26 18:04:20");
     addS(72, "Guía 2 · Regla de la cadena", 1, "completed", 905, { "q-cadena-u": true, "q-cadena-compuesta": false, "q-cadena-trig": true, "q-cadena-exp": false }, "2026-12-03 19:14:10");
     addS(72, "Guía 2 · Regla de la cadena", 2, "incomplete", 380, { "q-cadena-u": true, "q-cadena-compuesta": false, "q-cadena-trig": true, "q-cadena-exp": true }, "2026-12-15 20:18:45");
-    Q.push({ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", intento: 1, estado: "finished", nota: 6, nota_maxima: 10, minutos: 14.5, fecha: "2026-11-27 11:12:30" });
-    Q.push({ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", intento: 2, estado: "finished", nota: 8, nota_maxima: 10, minutos: 11.2, fecha: "2026-12-04 16:26:12" });
+    Q.push({ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", intento: 1, estado: "finished", nota: 6, nota_maxima: 10, minutos: 14.5, fecha: "2026-11-27 11:12:30", seccion_numero: 2, seccion: "Unidad 2 · Derivadas" });
+    Q.push({ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", intento: 2, estado: "finished", nota: 8, nota_maxima: 10, minutos: 11.2, fecha: "2026-12-04 16:26:12", seccion_numero: 2, seccion: "Unidad 2 · Derivadas" });
     var unidades = [
       { n: 1, u: "Unidad 1 · Límites", t: 3, c: 3, p: 0 }, { n: 2, u: "Unidad 2 · Derivadas", t: 4, c: 1, p: 1 },
       { n: 3, u: "Unidad 3 · Regla de la cadena", t: 3, c: 0, p: 1 }, { n: 4, u: "Unidad 4 · Aplicaciones", t: 4, c: 0, p: 0 }
