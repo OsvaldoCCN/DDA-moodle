@@ -80,9 +80,9 @@
     });
     return {
       estudiante: { id: 1, anon_id: "usr-demo01" }, course_id: 5,
-      resumen: { promedio_quizzes: 5.9, quizzes_completados: 1, quizzes_total: 3, scorm_completados: 5, scorm_total: 14, scorm_iniciados: 7,
+      resumen: { promedio_quizzes_pct: 80, quizzes_completados: 1, quizzes_total: 3, scorm_completados: 5, scorm_total: 14, scorm_iniciados: 7,
         tiempo_scorm_min: 39, tiempo_quiz_min: 26, tiempo_total_min: 65, tiempo_semana_min: 6.3, progreso: 35, riesgo: "medio",
-        nota_max: 7, meta_nota_porcentaje: MOCK_METAS.nota, meta_minutos_semanales: MOCK_METAS.minutos },
+        meta_nota_porcentaje: MOCK_METAS.nota, meta_minutos_semanales: MOCK_METAS.minutos },
       quizzes: [{ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", mejor_nota: 8, nota_maxima: 10, intentos: 2, minutos: 26, completado: true, fecha_cierre: 0 }],
       scorm: [], scorm_por_unidad: unidades, intentos_scorm: S, intentos_quiz: Q
     };
