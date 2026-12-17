@@ -36,6 +36,8 @@ def main() -> None:
         turnos.append({"usuario": texto, "tutor": r["respuesta"]})
         print(f"\n[Fase={r['fase']} | Juez={r['juez']} | Herramientas={', '.join(r['herramientas']) or '-'} | "
               f"{r['latencia_ms']} ms | tokens {r['tokens_entrada']}+{r['tokens_salida']}]")
+        if r["verificador"]:
+            print(f"[Verificador: {'; '.join(r['verificador'])}]")
         print(f"Tutor: {r['respuesta']}\n" + "-" * 60)
 
 

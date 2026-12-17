@@ -1,9 +1,10 @@
 """Nodos del grafo del tutor socrático.
 
-Flujo: entrada (filtro + fase SRL) → orquestador (elige herramientas) → herramientas →
-generador (respuesta socrática) → juez (audita y corrige si hace falta).
+Flujo: [entrada (filtro + fase SRL) ‖ orquestador (elige herramientas)] → unir → herramientas →
+generador (respuesta socrática) → verificación (determinista; juez LLM solo si encuentra problemas).
 """
 import logging
+from datetime import date
 from typing import Any, Dict, List, Literal, Optional
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
@@ -12,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from agent.contexto import herramientas_del_turno, hoy_texto, transcripcion_reciente, texto as _texto
 from agent.llm import llm, llm_rapido
+from agent.verificador import verificar
 from agent.tools import tools
 
 logger = logging.getLogger(__name__)
@@ -75,17 +77,12 @@ def entrada_node(state: Dict[str, Any]) -> Dict[str, Any]:
         logger.exception("Falló el nodo de entrada; se continúa como válido")
         valido, fase = True, "indefinida"
 
-    if not valido:
-        return {"messages": [AIMessage(content=MENSAJE_RECHAZO, name="gatekeeper_rejected")],
-                "es_valido": False, "fase_srl_actual": fase}
-    return {"es_valido": True, "fase_srl_actual": fase}
+    return {"es_valido": valido, "fase_srl_actual": fase}
 
 
 # --------------------------------------------------------------------------- 2. orquestador
 def data_orchestrator_node(state: Dict[str, Any]) -> Dict[str, Any]:
-    fase = state.get("fase_srl_actual", "indefinida")
     prompt = f"""Eres el orquestador de datos de un tutor socrático. Hoy es {hoy_texto()}.
-Fase SRL del estudiante: {fase}
 
 Decide qué herramientas necesitas para responder el ÚLTIMO mensaje (puedes usar varias a la vez):
 - consultar_progreso: racha semanal, minutos de esta semana vs. meta, secciones completadas, comparación con el curso, "¿cómo voy esta semana?".
@@ -104,9 +101,16 @@ explícitamente el valor concreto; si solo lo está pensando, no las uses):
 
 El estudiante y el curso se completan automáticamente. Si el mensaje no requiere datos, no uses herramientas."""
     respuesta = llm_with_tools.invoke([SystemMessage(content=prompt)] + state.get("messages", []))
-    if getattr(respuesta, "tool_calls", None):
-        return {"messages": [respuesta]}
-    return {}
+    # Se guarda aparte: corre en paralelo con la entrada y solo se usa si el mensaje es válido
+    return {"plan_orquestador": respuesta if getattr(respuesta, "tool_calls", None) else None}
+
+
+def unir_node(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Junta las ramas paralelas: rechaza, ejecuta herramientas o pasa directo al generador."""
+    if state.get("es_valido") is False:
+        return {"messages": [AIMessage(content=MENSAJE_RECHAZO, name="gatekeeper_rejected")]}
+    plan = state.get("plan_orquestador")
+    return {"messages": [plan]} if plan is not None else {}
 
 
 # --------------------------------------------------------------------------- 3. generador
@@ -162,6 +166,10 @@ class Veredicto(BaseModel):
     respuesta_corregida: Optional[str] = Field(default=None, description="Versión corregida si no se aprueba")
 
 
+def _igual(a: str, b: str) -> bool:
+    return " ".join(a.split()).lower() == " ".join(b.split()).lower()
+
+
 def llm_judge_node(state: Dict[str, Any]) -> Dict[str, Any]:
     mensajes = state.get("messages", [])
     if not mensajes:
@@ -169,23 +177,32 @@ def llm_judge_node(state: Dict[str, Any]) -> Dict[str, Any]:
     borrador = mensajes[-1]
     texto = _texto(borrador)
     fase = state.get("fase_srl_actual", "indefinida")
-    datos = "\n\n".join(herramientas_del_turno(mensajes)) or "(no se consultaron datos en este turno)"
+    datos_lista = herramientas_del_turno(mensajes)
+    contexto = [state.get("user_message", ""), transcripcion_reciente(mensajes[:-1], 10), date.today().isoformat()]
 
-    prompt = f"""Eres un evaluador pedagógico (LLM Judge) de un tutor socrático universitario. Audita la respuesta
-propuesta antes de enviarla al estudiante. Fase SRL: {fase}.
+    # 1) Verificación determinista: si pasa, no se llama al juez LLM
+    problemas = verificar(texto, datos_lista, contexto)
+    if not problemas:
+        return {"evaluacion_juez": {"estado": "aprobado", "verificador": []}}
+
+    # 2) Juez LLM solo para los problemas detectados
+    datos = "\n\n".join(datos_lista) or "(no se consultaron datos en este turno)"
+    prompt = f"""Eres un evaluador pedagógico (LLM Judge) de un tutor socrático universitario. Un verificador
+automático detectó posibles problemas en la respuesta propuesta. Fase SRL: {fase}.
+
+PROBLEMAS DETECTADOS (pueden ser falsos positivos):
+- """ + "\n- ".join(problemas) + """
 
 CRITERIOS:
 1. Muro socrático: no resuelve ejercicios, tareas o código ni explica contenido teórico del curso.
-   Informar al estudiante SUS PROPIOS datos (racha, minutos, notas, aciertos, plazos, avance) NO viola el muro:
-   es justamente su función. Explicar el panel o el tutor también está permitido.
-2. Fidelidad: toda cifra, fecha o nombre de actividad debe aparecer en los DATOS CONSULTADOS; no puede afirmar
-   que guardó algo si los datos no lo confirman.
-3. Brevedad: como máximo ~5 oraciones, sin listas largas, y como máximo UNA pregunta.
-4. Tono cercano, constructivo y acorde a la fase; nunca compara al estudiante con otros de forma competitiva.
+   Informar al estudiante SUS PROPIOS datos NO viola el muro.
+2. Fidelidad: toda cifra debe estar en los DATOS CONSULTADOS o en la conversación. Una sugerencia del
+   tutor (por ejemplo "dedica 30 minutos") o una conversión correcta (61 min = 1 h 1 min) es válida.
+3. Brevedad: como máximo ~5 oraciones y UNA pregunta.
+4. Tono constructivo; nunca comparación competitiva con compañeros.
 
-Aprueba (aprobado=true) salvo que haya una falla clara en alguno de los criterios; no corrijas por estilo.
-Si hay una falla: aprobado=false, lista los problemas y escribe respuesta_corregida corrigiendo SOLO esa falla
-y conservando los datos correctos y útiles de la respuesta original."""
+Si los problemas son falsos positivos, aprobado=true. Si alguno es real: aprobado=false y escribe
+respuesta_corregida corrigiendo SOLO eso y conservando los datos correctos de la respuesta original."""
     contenido = (f"MENSAJE DEL ESTUDIANTE:\n{state.get('user_message', '')}\n\n"
                  f"DATOS CONSULTADOS:\n{datos}\n\nRESPUESTA PROPUESTA:\n{texto}")
     try:
@@ -193,10 +210,13 @@ y conservando los datos correctos y útiles de la respuesta original."""
             [SystemMessage(content=prompt), HumanMessage(content=contenido)])
     except Exception:
         logger.exception("Falló el juez; se entrega el borrador")
-        return {"evaluacion_juez": {"estado": "sin_evaluar"}}
+        return {"evaluacion_juez": {"estado": "sin_evaluar", "verificador": problemas}}
 
-    if not v.aprobado and v.respuesta_corregida and v.respuesta_corregida.strip():
-        corregido = AIMessage(content=v.respuesta_corregida.strip(), id=getattr(borrador, "id", None))
+    nueva = (v.respuesta_corregida or "").strip()
+    if not v.aprobado and nueva and not _igual(nueva, texto):
+        corregido = AIMessage(content=nueva, id=getattr(borrador, "id", None))
         return {"messages": [corregido],
-                "evaluacion_juez": {"estado": "corregido", "original": texto, "problemas": v.problemas}}
-    return {"evaluacion_juez": {"estado": "aprobado"}}
+                "evaluacion_juez": {"estado": "corregido", "original": texto, "verificador": problemas,
+                                    "problemas": v.problemas}}
+    # El juez descartó los problemas (o "corrigió" con el mismo texto)
+    return {"evaluacion_juez": {"estado": "revisado", "verificador": problemas}}

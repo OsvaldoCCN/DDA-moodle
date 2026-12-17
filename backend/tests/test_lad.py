@@ -34,3 +34,13 @@ def test_construir_lad_basico():
     assert lad["scorm"][0]["aciertos"] == 1 and lad["scorm"][0]["total"] == 2
     unidades = {u["seccion_numero"]: u for u in lad["scorm_por_unidad"]}
     assert unidades[1]["completados"] == 1 and unidades[2]["pendientes"] == 1
+
+
+def test_promedio_normaliza_escala_de_cada_cuestionario():
+    # 3/4 (75 %) en escala 7 = 5,25 -> riesgo medio, no "alto" por comparar 3 con 7
+    catalogo = [{"tipo": "quiz", "instancia_id": 1, "nombre": "Q", "seccion_numero": 1, "seccion_nombre": "U1", "fecha_cierre": 0}]
+    quiz = [{"moodle_quizid": 1, "numero_intento": 1, "estado": "finished", "nota": 3, "nota_maxima": 4,
+             "minutos_usados": 10, "fecha_registro": AHORA}]
+    lad = construir_lad({"id": 3, "anon_id": "usr-x"}, 5, catalogo, [], quiz, [], 70.0, 60, ahora=AHORA, nota_max=7)
+    assert lad["resumen"]["promedio_quizzes"] == 5.2 or lad["resumen"]["promedio_quizzes"] == 5.3
+    assert lad["resumen"]["riesgo"] == "medio"

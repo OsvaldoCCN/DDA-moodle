@@ -12,5 +12,6 @@ class AgentState(TypedDict, total=False):
     moodle_courseid: int
 
     es_valido: bool
+    plan_orquestador: Any  # respuesta del orquestador (con tool_calls) o None
     fase_srl_actual: str
     evaluacion_juez: Dict[str, Any]

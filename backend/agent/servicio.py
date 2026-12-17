@@ -42,6 +42,7 @@ def responder(estudiante_id: int, course_id: int, mensaje: str, turnos: List[Dic
         "fase": estado.get("fase_srl_actual", "indefinida"),
         "juez": "rechazado" if estado.get("es_valido") is False else juez.get("estado", "aprobado"),
         "original": juez.get("original"),
+        "verificador": juez.get("verificador", []),
         "herramientas": herramientas,
         "latencia_ms": latencia_ms,
         "tokens_entrada": sum(u.get("input_tokens", 0) for u in totales),
