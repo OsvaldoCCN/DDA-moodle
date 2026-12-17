@@ -193,6 +193,11 @@ tbody tr:hover td { background: var(--color-bg); }
 .m.me { align-self: flex-end; background: var(--color-primary); color: var(--color-on-primary); border-top-right-radius: 4px; }
 .m .tag { display: inline-block; margin-bottom: 4px; font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--color-primary-strong); }
 .m ul { margin: 4px 0; padding-left: 18px; }
+.rate { display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: var(--fs-xs); color: var(--color-ink-muted); }
+.rate button { all: unset; cursor: pointer; padding: 1px 5px; border-radius: 6px; filter: grayscale(1); opacity: .6; }
+.rate button:hover:not(:disabled), .rate button.on { filter: none; opacity: 1; background: var(--color-surface); }
+.rate button:focus-visible { outline: 2px solid var(--color-primary); }
+.rate button:disabled:not(.on) { cursor: default; opacity: .3; }
 .m code { background: color-mix(in srgb, var(--color-ink) 8%, transparent); padding: 0 4px; border-radius: 4px; }
 .dots { display: inline-flex; gap: 4px; }
 .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--color-ink-muted); animation: blink 1.2s infinite; }

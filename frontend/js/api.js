@@ -48,7 +48,9 @@
     chat: function (courseId, mensaje, sessionId) {
       return http("POST", "/api/chat", { course_id: Number(courseId), mensaje: mensaje, session_id: sessionId || null });
     },
-    historial: function (courseId) { return http("GET", "/api/chat/historial" + q(courseId)); }
+    historial: function (courseId) { return http("GET", "/api/chat/historial" + q(courseId)); },
+    saludo: function (courseId) { return http("GET", "/api/chat/saludo" + q(courseId)); },
+    valorar: function (interaccionId, valor) { return http("POST", "/api/chat/valoracion", { interaccion_id: interaccionId, valor: valor }); }
   };
 
   // ---------------------------------------------------------------- modo de ejemplo
@@ -148,8 +150,17 @@
     lad: async function () { await sleep(200); return mockLad(); },
     progreso: async function () { await sleep(200); return mockProgreso(); },
     guardarMetas: async function (c, n, m) { await sleep(150); MOCK_METAS = { nota: n, minutos: m }; return { meta_nota_porcentaje: n, meta_minutos_semanales: m }; },
-    chat: async function (c, m) { await sleep(700); var r = mockReply(m); return { respuesta: r[1], fase: r[0], juez: "aprobado" }; },
-    historial: async function () { return []; }
+    chat: async function (c, m) {
+      await sleep(700); var r = mockReply(m);
+      return { respuesta: r[1], fase: r[0], juez: "aprobado", interaccion_id: Date.now(), guardo_datos: /compromiso|meta/i.test(m) };
+    },
+    historial: async function () { return []; },
+    saludo: async function () {
+      await sleep(150);
+      return { mensaje: "Hola, Camila. Llevas 4 semanas seguidas estudiando, pero esta semana aún no registras actividad. Una sesión corta basta para mantener tu racha. ¿Cuándo podrías hacerla?",
+        sugerencias: ["Ayúdame a planificar mi semana", "¿Qué me conviene hacer primero?"] };
+    },
+    valorar: async function () { await sleep(100); return { ok: true }; }
   };
 
   window.API = C.USE_MOCK ? mock : real;

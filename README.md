@@ -61,6 +61,7 @@ ssh -N -L 3307:127.0.0.1:3306 <usuario>@<ip-del-vps>
 
 # 4. Esquema / migraciones (solo la primera vez; instalación nueva: sql/esquema.sql)
 mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_auth.sql
+mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_tutor.sql
 
 # 5. Servidor (API + frontend) en http://127.0.0.1:8000
 uvicorn api.main:app --reload --port 8000
@@ -77,6 +78,8 @@ antes de la `@` como contraseña inicial.
 | Registrar un curso y sus estudiantes desde Moodle | `python -m sync.sinc_manual --curso 5` |
 | Sincronización periódica (cron) | `python -m sync.sincronizador` |
 | Probar el tutor en consola | `python -m agent.cli --estudiante 3 --curso 5` |
+| Evaluar el filtro de entrada del tutor (usa el LLM) | `python -m scripts.evaluar_entrada` |
+| Crear / borrar estudiantes de prueba | `python -m scripts.datos_prueba --curso 5 [--borrar]` |
 | Pruebas unitarias | `python -m pytest tests` |
 
 ## Variables de entorno
@@ -91,6 +94,9 @@ Todas se leen en `backend/core/config.py`. Plantilla completa: [`backend/.env.ex
 | `MOODLE_URL`, `MOODLE_TOKEN` | Web Services de Moodle | — |
 | `CURSOS_ACTIVOS` | Cursos que sincroniza el cron (coma) | `5` |
 | `OPENROUTER_API_KEY`, `OPENROUTER_URL`, `OPENROUTER_MODEL` | LLM del tutor | — |
+| `OPENROUTER_MODEL_RAPIDO` | Modelo para filtrar y clasificar mensajes | `OPENROUTER_MODEL` |
+| `CHAT_MAX_POR_HORA` | Mensajes al tutor por estudiante por hora | `30` |
+| `CHAT_TURNOS_CONTEXTO` | Turnos de la sesión que recuerda el tutor | `6` |
 | `AUTH_SECRET` | Secreto para firmar tokens (**obligatorio en el VPS**) | temporal |
 | `TOKEN_TTL_MIN` | Duración de la sesión (min) | `480` |
 | `PASSWORD_MIN_LEN` | Largo mínimo de contraseña | `8` |

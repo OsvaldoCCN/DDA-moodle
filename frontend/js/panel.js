@@ -402,6 +402,27 @@
     var el = document.createElement("div"); el.className = "m " + cls; el.innerHTML = html;
     $("msgs").appendChild(el); $("msgs").scrollTop = $("msgs").scrollHeight; return el;
   }
+  var SUGERENCIAS = ["¿Cómo voy esta semana?", "Ayúdame a planificar mi semana", "¿En qué preguntas me equivoqué?"];
+  function mostrarSugerencias(lista) {
+    $("chips").innerHTML = (lista || []).map(function (t) { return '<button type="button" class="chip">' + esc(t) + "</button>"; }).join("");
+    $("chips").hidden = !(lista || []).length;
+  }
+
+  // Botones 👍/👎 bajo cada respuesta (alimentan la evaluación del tutor)
+  function botonesValoracion(el, interaccionId) {
+    if (!interaccionId) return;
+    var box = document.createElement("div");
+    box.className = "rate";
+    box.innerHTML = '<span>¿Te sirvió?</span><button type="button" data-v="1" aria-label="Me sirvió">👍</button><button type="button" data-v="-1" aria-label="No me sirvió">👎</button>';
+    box.addEventListener("click", async function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      box.querySelectorAll("button").forEach(function (x) { x.disabled = true; x.classList.toggle("on", x === b); });
+      try { await API.valorar(interaccionId, Number(b.dataset.v)); box.querySelector("span").textContent = "¡Gracias!"; }
+      catch (er) { box.querySelectorAll("button").forEach(function (x) { x.disabled = false; }); }
+    });
+    el.appendChild(box);
+  }
+
   async function send(text) {
     text = text.trim(); if (!text) return;
     $("chips").hidden = true;
@@ -412,16 +433,27 @@
     try {
       var out = await API.chat(courseId, text, chatSessionId);
       typing.innerHTML = (FASES[out.fase] ? '<span class="tag">' + FASES[out.fase] + "</span><br>" : "") + rich(out.respuesta);
+      botonesValoracion(typing, out.interaccion_id);
+      // Si el tutor guardó una meta o un compromiso, se refresca el panel
+      if (out.guardo_datos) cargarCurso().catch(function () {});
     } catch (e) {
       if (manejarAuth(e)) return;
-      typing.textContent = "No pude responder en este momento. Intenta de nuevo en unos segundos.";
+      typing.textContent = e && e.status === 429 ? e.message : "No pude responder en este momento. Intenta de nuevo en unos segundos.";
     }
     $("sendBtn").disabled = false; $("msgs").scrollTop = $("msgs").scrollHeight;
   }
-  function startChat() {
+  async function startChat() {
     chatSessionId = "s_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
-    $("msgs").innerHTML = ""; $("chips").hidden = false;
-    add("bot", "Hola. Soy tu tutor: no te daré respuestas de la materia, pero te ayudaré a planificar tu semana y a reflexionar sobre tu avance. ¿Por dónde quieres empezar?");
+    $("msgs").innerHTML = "";
+    var typing = add("bot", '<span class="dots" aria-label="El tutor está escribiendo"><i></i><i></i><i></i></span>');
+    try {
+      var s = await API.saludo(courseId);
+      typing.innerHTML = rich(s.mensaje);
+      mostrarSugerencias(s.sugerencias && s.sugerencias.length ? s.sugerencias : SUGERENCIAS);
+    } catch (e) {
+      typing.textContent = "Hola. Soy tu tutor: no te daré respuestas de la materia, pero te ayudaré a planificar tu semana y a reflexionar sobre tu avance. ¿Por dónde quieres empezar?";
+      mostrarSugerencias(SUGERENCIAS);
+    }
   }
 
   // ---------------------------------------------------------------- carga

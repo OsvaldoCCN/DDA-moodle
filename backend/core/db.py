@@ -117,3 +117,15 @@ def execute(sql: str, params: Sequence[Any] = ()) -> int:
             return cur.rowcount
         finally:
             cur.close()
+
+
+def insert(sql: str, params: Sequence[Any] = ()) -> int:
+    """Ejecuta un INSERT, confirma y devuelve el id generado."""
+    with conexion() as con:
+        cur = con.cursor()
+        try:
+            cur.execute(sql, tuple(params))
+            con.commit()
+            return cur.lastrowid
+        finally:
+            cur.close()
