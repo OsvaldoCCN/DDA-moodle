@@ -34,15 +34,15 @@ Navegador ── frontend/ (HTML+JS) ──HTTP──► api/ (FastAPI) ◄─�
 | `backend/scripts/` | Utilidades exploratorias (inspección de Moodle, descarga de paquetes SCORM) |
 | `backend/tests/` | Pruebas unitarias (pytest) |
 | `frontend/` | Interfaz web estática (sin framework): `login.html`, `panel.html`, `css/tokens.css` |
-| `docs/` | Documentación técnica |
-
-Más detalle en [docs/arquitectura.md](docs/arquitectura.md).
 
 ## Requisitos
 
 - Python 3.11 o superior (desarrollado con 3.14)
 - Acceso a la base MySQL 8 del VPS (vía túnel SSH) o un MySQL local (`docker-compose.yml`)
-- Token de Web Services de Moodle con las funciones listadas en [docs/sincronizacion.md](docs/sincronizacion.md)
+- Token de Web Services de Moodle con: `core_course_get_contents`, `core_enrol_get_enrolled_users`,
+  `core_enrol_get_users_courses`, `mod_quiz_get_quizzes_by_courses`, `mod_quiz_get_user_attempts`,
+  `mod_scorm_get_scorms_by_courses`, `mod_scorm_get_scorm_scoes` y `mod_scorm_get_scorm_sco_tracks`
+  (opcional: `core_course_get_courses_by_field`)
 - Clave de API de un proveedor compatible con OpenAI (OpenRouter) para el tutor
 
 ## Puesta en marcha
@@ -59,7 +59,7 @@ cp .env.example .env      # completa los valores (ver tabla abajo)
 # 3. Túnel a la base de datos del VPS (deja esta terminal abierta)
 ssh -N -L 3307:127.0.0.1:3306 <usuario>@<ip-del-vps>
 
-# 4. Esquema / migraciones (solo la primera vez; ver docs/base-de-datos.md)
+# 4. Esquema / migraciones (solo la primera vez; instalación nueva: sql/esquema.sql)
 mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_auth.sql
 
 # 5. Servidor (API + frontend) en http://127.0.0.1:8000
@@ -104,15 +104,5 @@ Todas se leen en `backend/core/config.py`. Plantilla completa: [`backend/.env.ex
 
 Los estudiantes ingresan con el **correo que tienen en Moodle**. En el primer ingreso la contraseña es
 la parte del correo antes de la `@`, y el sistema obliga a cambiarla antes de mostrar el panel.
-Detalles y modelo de seguridad en [docs/autenticacion.md](docs/autenticacion.md).
-
-## Documentación
-
-- [Arquitectura y flujo de datos](docs/arquitectura.md)
-- [API HTTP](docs/api.md)
-- [Autenticación y privacidad](docs/autenticacion.md)
-- [Base de datos y túnel SSH](docs/base-de-datos.md)
-- [Sincronización con Moodle](docs/sincronizacion.md)
-- [Frontend y sistema de diseño](docs/frontend.md)
-- [Decisiones de diseño (SRL, rachas, cohorte)](docs/decisiones.md)
-- [Guía de desarrollo](docs/desarrollo.md)
+Las contraseñas se guardan con scrypt y la sesión usa un token firmado (HMAC) con `AUTH_SECRET`.
+Para restablecer la contraseña de un estudiante: `DELETE FROM credenciales_estudiante WHERE estudiante_id = <id>;`
