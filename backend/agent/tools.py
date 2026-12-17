@@ -37,10 +37,10 @@ def _lad(estudiante_id: int, moodle_courseid: int):
 
 @tool
 def consultar_lad_estudiante(estudiante_id: EstudianteId, moodle_courseid: CursoId) -> str:
-    """Consulta el Panel de Aprendizaje completo del estudiante: actividades completadas,
-    promedio de notas, tiempo de estudio, progreso, nivel de riesgo SRL, metas y el resumen
-    de cada actividad. Úsala cuando pregunte por su panel, resumen, avance general, metas
-    o cómo va en el curso."""
+    """Resumen general del panel: avance total, SCORMs y cuestionarios completados, promedio,
+    tiempo total y de los últimos 7 días, nivel de riesgo y avance por sección. Úsala para
+    "¿cómo voy en el curso?" o una visión general. Para el detalle por actividad usa
+    consultar_esfuerzo_scorm o consultar_rendimiento_cuestionarios."""
     try:
         return lad_service.resumen_texto(_lad(estudiante_id, moodle_courseid))
     except Exception:

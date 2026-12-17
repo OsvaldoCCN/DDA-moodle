@@ -276,7 +276,9 @@ def construir_lad(
     ]
 
     # Resumen
-    notas = [q["mejor_nota"] for q in quizzes_lista]
+    # Cada cuestionario se normaliza por su propio puntaje máximo (Moodle entrega sumgrades,
+    # que puede estar en escala 4, 10, etc.) y el promedio se expresa en la escala NOTA_MAX.
+    notas = [q["mejor_nota"] / q["nota_maxima"] * nota_max for q in quizzes_lista if q["nota_maxima"]]
     promedio = sum(notas) / len(notas) if notas else 0.0
     quizzes_completados = sum(1 for q in quizzes_lista if q["completado"])
     quizzes_total = max(len(nombres_quiz), len(quizzes_lista))
@@ -399,31 +401,17 @@ def resumen_texto(lad: Dict[str, Any]) -> str:
         f"- Tiempo en los últimos 7 días: {r['tiempo_semana_min']} min "
         f"(meta semanal: {r['meta_minutos_semanales']} min)",
         f"- Progreso general: {r['progreso']}% | Nivel de riesgo SRL: {r['riesgo']}",
-        "",
-        "Cuestionarios:",
     ]
-    if not lad["quizzes"]:
-        lineas.append("  (Sin cuestionarios registrados aún)")
-    for q in lad["quizzes"]:
-        fecha = q["ultima_fecha"].strftime("%Y-%m-%d %H:%M") if q.get("ultima_fecha") else "N/A"
-        cierre = (
-            datetime.fromtimestamp(q["fecha_cierre"]).strftime("%Y-%m-%d %H:%M")
-            if q.get("fecha_cierre") else "sin cierre"
-        )
-        estado = "completado" if q["completado"] else "sin completar"
-        lineas.append(
-            f"  * {q['nombre']}: mejor nota {q['mejor_nota']:.1f}/{q['nota_maxima']:.1f} | "
-            f"{q['intentos']} intento(s) | {round(q['minutos'])} min | {estado} | "
-            f"última actividad {fecha} | cierre {cierre}"
-        )
-    lineas += ["", "SCORMs:"]
-    if not lad["scorm"]:
-        lineas.append("  (Sin módulos iniciados aún)")
-    for s in lad["scorm"]:
-        fecha = s["ultima_fecha"].strftime("%Y-%m-%d %H:%M") if s.get("ultima_fecha") else "N/A"
-        estado = "completado" if s["completado"] else "en progreso"
-        lineas.append(
-            f"  * {s['nombre']}: {estado} | {s['aciertos']}/{s['total']} aciertos en el último intento | "
-            f"{s['intentos']} intento(s) | {s['minutos']} min | última actividad {fecha}"
-        )
+    # Solo agregados por sección: el detalle por actividad lo entregan las herramientas
+    # consultar_esfuerzo_scorm y consultar_rendimiento_cuestionarios (menos tokens y latencia)
+    unidades = [u for u in lad.get("scorm_por_unidad", []) if u.get("total")]
+    if unidades:
+        lineas += ["", "SCORMs por sección (completados/total):"]
+        lineas += [f"  * {u['unidad']}: {u['completados']}/{u['total']}"
+                   + (f", {u['en_progreso']} en progreso" if u.get("en_progreso") else "") for u in unidades]
+    hechos = [q for q in lad["quizzes"] if q["intentos"]]
+    if hechos:
+        lineas += ["", "Cuestionarios rendidos (mejor nota):"]
+        lineas += [f"  * {q['nombre']}: {q['mejor_nota']:.1f}/{q['nota_maxima']:.1f} en {q['intentos']} intento(s)"
+                   for q in hechos]
     return "\n".join(lineas)

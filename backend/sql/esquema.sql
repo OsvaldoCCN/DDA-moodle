@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS interacciones_bot (
     respuesta_agente TEXT NOT NULL,
     contexto_srl_inyectado TEXT,
     herramientas VARCHAR(500) NULL COMMENT 'JSON con las herramientas usadas',
-    juez_estado VARCHAR(20) NULL COMMENT 'aprobado | corregido | rechazado | sin_evaluar',
+    juez_estado VARCHAR(20) NULL COMMENT 'aprobado | revisado | corregido | rechazado | sin_evaluar',
     respuesta_original TEXT NULL COMMENT 'Borrador antes de la corrección del juez',
     latencia_ms INT NULL,
     tokens_entrada INT NULL,
