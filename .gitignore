@@ -8,3 +8,13 @@ dda-env/
 
 # Base de datos SQLite local
 database/__pycache__/
+
+# Python
+__pycache__/
+*.pyc
+
+# Logs
+*.log
+
+# Paquetes SCORM descargados localmente
+backend/scorm_prueba/
