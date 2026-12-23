@@ -16,8 +16,7 @@ venv/
 # Logs
 *.log
 
-# Paquetes SCORM descargados (corpus local para el futuro RAG; no se versiona)
-backend/scorm_prueba/
+# Paquetes SCORM descargados por material/actualizar.py (no se versionan)
 backend/scorm_descargas/
 
 # Editores / SO

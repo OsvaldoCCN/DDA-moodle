@@ -17,6 +17,7 @@ from langgraph.prebuilt import InjectedState
 from core.db import fetch_all
 from services import lad as lad_service
 from services import progreso as progreso_service
+from services import repaso as repaso_service
 from services import tutor as tutor_service
 from services.tutor import DatoInvalido
 
@@ -96,6 +97,19 @@ def consultar_esfuerzo_scorm(estudiante_id: EstudianteId, moodle_courseid: Curso
         return "\n".join(lineas)
     except Exception:
         logger.exception("Error en consultar_esfuerzo_scorm")
+        return ERROR_GENERICO
+
+
+@tool
+def consultar_repaso(estudiante_id: EstudianteId, moodle_courseid: CursoId) -> str:
+    """Indica qué pantallas de los SCORMs conviene repasar según las preguntas que el estudiante
+    tiene incorrectas. Úsala para "¿qué debería repasar?", "¿en qué fallé?" o antes de reintentar."""
+    try:
+        intentos = _lad(estudiante_id, moodle_courseid)["intentos_scorm"]
+        material = repaso_service.pantallas_del_curso(moodle_courseid)
+        return repaso_service.texto(repaso_service.errores_vigentes(intentos, material))
+    except Exception:
+        logger.exception("Error en consultar_repaso")
         return ERROR_GENERICO
 
 
@@ -294,6 +308,7 @@ tools = [
     consultar_plazos,
     consultar_rendimiento_cuestionarios,
     consultar_esfuerzo_scorm,
+    consultar_repaso,
     consultar_historial_conversaciones,
     consultar_compromisos,
     registrar_compromiso,

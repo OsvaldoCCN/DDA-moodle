@@ -1,7 +1,7 @@
 """Adapta los paquetes SCORM del curso para que reporten lo que lee el proyecto.
 
 Uso (desde backend/):
-    python scripts/adaptar_scorm.py scorm_prueba/finales scorm_prueba/finales_adaptados
+    python scripts/adaptar_scorm.py carpeta_originales carpeta_adaptados
 
 Solo cambia app.js; el resto del paquete se copia byte a byte y los .zip originales no se tocan.
   - Lecciones (OEV_CONTENT): agrega `results` (acierto por pregunta) y el tiempo de sesión.

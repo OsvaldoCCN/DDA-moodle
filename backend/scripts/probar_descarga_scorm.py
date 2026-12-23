@@ -5,7 +5,7 @@ Uso (desde la carpeta backend/, donde esta tu .env con MOODLE_URL y MOODLE_TOKEN
     python probar_descarga_scorm.py --curso 5 --scormid 12    # baja un SCORM concreto
     python probar_descarga_scorm.py --curso 5 --todos         # baja todos los del curso
 
-No imprime nunca el token. Escribe en ./scorm_prueba/curso_<id>/scorm_<id>/
+No imprime nunca el token. Escribe en ./scorm_descargas/curso_<id>/scorm_<id>/
 """
 import argparse
 import os
@@ -140,7 +140,7 @@ def main():
     else:
         elegidos = scorms[:1]
 
-    destino = Path("scorm_prueba") / f"curso_{args.curso}"
+    destino = Path("scorm_descargas") / f"curso_{args.curso}"
     ok = sum(descargar(s, destino) for s in elegidos)
     print(f"\nResumen: {ok}/{len(elegidos)} descargados con content.js. Carpeta: {destino.resolve()}")
 

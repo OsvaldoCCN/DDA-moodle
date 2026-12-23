@@ -1,7 +1,7 @@
 """Inventario de los SCORM ya descargados: que tipos de pantalla tiene cada uno y si traen respuestas.
 
 Uso (desde backend/, despues de probar_descarga_scorm.py --todos):
-    python inventario_scorm.py scorm_prueba/curso_5
+    python inventario_scorm.py scorm_descargas/curso_6
 
 Solo LEE los content.js. No modifica nada ni se conecta a Moodle. Funciona sin Node (usa expresiones regulares).
 """
