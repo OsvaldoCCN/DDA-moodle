@@ -47,3 +47,23 @@ def test_promedio_en_porcentaje_segun_maximo_de_cada_cuestionario():
     lad = construir_lad({"id": 3, "anon_id": "usr-x"}, 5, catalogo, [], quiz, [], 70.0, 60, ahora=AHORA)
     assert lad["resumen"]["promedio_quizzes_pct"] == 78
     assert lad["resumen"]["riesgo"] == "bajo"  # 77,5 % >= umbral medio (76 %)
+
+
+def test_avance_de_examen_guiado():
+    sd = parsear_suspend_data('{"index":3,"reveals":{"a":2},"avance":{"vistos":4,"total":9}}')
+    assert sd["avance"] == {"vistos": 4, "total": 9} and sd["results"] == {}
+    assert parsear_suspend_data('{"avance":{"vistos":"x"}}')["avance"] is None
+    assert parsear_suspend_data(None)["avance"] is None
+
+
+def test_reintentar_un_scorm_completado_no_quita_el_avance():
+    catalogo = [{"tipo": "scorm", "instancia_id": 71, "nombre": "Inecuaciones", "seccion_numero": 1, "seccion_nombre": "U1", "fecha_cierre": 0}]
+    scorm = [
+        {"moodle_scormid": 71, "numero_intento": n, "estado": estado, "tiempo_invertido_segundos": 60,
+         "puntaje": 0, "suspend_data": None, "fecha_registro": datetime(2026, 12, 14 + n)}
+        for n, estado in ((1, "completed"), (2, "incomplete"))
+    ]
+    lad = construir_lad({"id": 3, "anon_id": "usr-x"}, 6, catalogo, [], [], scorm, 70.0, 60, ahora=AHORA)
+    assert lad["resumen"]["scorm_completados"] == 1 and lad["resumen"]["progreso"] == 100
+    assert lad["scorm_por_unidad"][0]["scorms"][0]["estado"] == "completado"
+    assert [i["estado"] for i in lad["intentos_scorm"]] == ["completed", "incomplete"]  # siguen separados

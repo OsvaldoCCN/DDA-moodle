@@ -39,11 +39,16 @@ def parsear_suspend_data(raw) -> Dict[str, Any]:
         d = {}
     if not isinstance(d, dict):
         d = {}
+    av = d.get("avance") if isinstance(d.get("avance"), dict) else {}
+    vistos, total = av.get("vistos"), av.get("total")
+    hay_avance = type(vistos) is int and type(total) is int and total > 0
     return {
         "key": d.get("key") or "",
         "pantalla": d.get("screenId") or d.get("pantalla") or "",
         "answers": d.get("answers") if isinstance(d.get("answers"), dict) else {},
         "results": d.get("results") if isinstance(d.get("results"), dict) else {},
+        # Exámenes guiados: no tienen preguntas, reportan pasos vistos del desarrollo
+        "avance": {"vistos": max(0, min(vistos, total)), "total": total} if hay_avance else None,
     }
 
 
@@ -222,7 +227,7 @@ def construir_lad(
         })
     quizzes_lista = sorted(quizzes.values(), key=lambda q: q["quiz_id"])
 
-    # SCORM (el estado del último intento manda)
+    # SCORM (completado si algún intento se terminó: volver a intentarlo no quita el avance)
     scorm: Dict[int, Dict[str, Any]] = {}
     lista_intentos_scorm: List[Dict[str, Any]] = []
     for f in filas_scorm:
@@ -235,7 +240,7 @@ def construir_lad(
         s["intentos"] += 1
         s["segundos"] += segundos
         s["puntaje"] = max(s["puntaje"], float(f["puntaje"] or 0))
-        s["completado"] = scorm_completado(f["estado"])
+        s["completado"] = s["completado"] or scorm_completado(f["estado"])
         sd = parsear_suspend_data(f["suspend_data"])
         res = list(sd["results"].values())
         s["aciertos"] = sum(1 for v in res if v is True)
@@ -254,6 +259,7 @@ def construir_lad(
             "pantalla": sd["pantalla"],
             "answers": sd["answers"],
             "results": sd["results"],
+            "avance": sd["avance"],
             "fecha": fecha_iso(f["fecha_registro"]),
             **seccion_de.get(("scorm", sid), {"seccion_numero": 0, "seccion": "General"}),
         })

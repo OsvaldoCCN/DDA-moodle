@@ -28,6 +28,12 @@ logger = logging.getLogger(__name__)
 _pool: Optional[pooling.MySQLConnectionPool] = None
 _pool_lock = threading.Lock()
 
+# El pool de mysql.connector falla al instante si no quedan conexiones libres. Con este
+# semáforo, las peticiones simultáneas esperan su turno en vez de responder 503.
+_POOL_SIZE = max(1, settings.db_pool_size)
+_ESPERA_CONEXION_S = 10
+_turnos = threading.BoundedSemaphore(_POOL_SIZE)
+
 
 class DatabaseError(RuntimeError):
     """Error de acceso a datos sin detalles internos (seguro de mostrar a capas superiores)."""
@@ -54,7 +60,7 @@ def _get_pool() -> pooling.MySQLConnectionPool:
             if _pool is None:
                 _pool = pooling.MySQLConnectionPool(
                     pool_name="srl_pool",
-                    pool_size=max(1, settings.db_pool_size),
+                    pool_size=_POOL_SIZE,
                     pool_reset_session=True,
                     **_conn_kwargs(),
                 )
@@ -66,7 +72,20 @@ def conexion() -> Iterator[Any]:
     """Entrega una conexión del pool y la devuelve siempre (incluso si hay excepción).
 
     Si ocurre un error dentro del bloque se hace rollback de lo no confirmado.
+    No anidar: cada bloque ocupa un turno del pool.
     """
+    if not _turnos.acquire(timeout=_ESPERA_CONEXION_S):
+        logger.error("Sin conexiones libres tras %s s", _ESPERA_CONEXION_S)
+        raise DatabaseError("Base de datos no disponible")
+    try:
+        with _conexion_del_pool() as con:
+            yield con
+    finally:
+        _turnos.release()
+
+
+@contextmanager
+def _conexion_del_pool() -> Iterator[Any]:
     try:
         con = _get_pool().get_connection()
     except mysql.connector.Error as e:

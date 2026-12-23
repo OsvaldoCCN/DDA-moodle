@@ -246,15 +246,11 @@ def _completados(estudiante_id: int, course_id: int):
     marcadores_s = ",".join(["%s"] * len(estados_scorm))
     marcadores_q = ",".join(["%s"] * len(estados_quiz))
     scorm = fetch_all(
-        f"""SELECT h.moodle_scormid AS id, h.fecha_registro AS fecha
-            FROM historico_scorm h
-            JOIN (SELECT moodle_scormid, MAX(numero_intento) AS ult
-                  FROM historico_scorm WHERE estudiante_id = %s AND moodle_courseid = %s
-                  GROUP BY moodle_scormid) u
-              ON u.moodle_scormid = h.moodle_scormid AND u.ult = h.numero_intento
-            WHERE h.estudiante_id = %s AND h.moodle_courseid = %s
-              AND LOWER(h.estado) IN ({marcadores_s})""",
-        (estudiante_id, course_id, estudiante_id, course_id, *estados_scorm),
+        f"""SELECT moodle_scormid AS id, MIN(fecha_registro) AS fecha
+            FROM historico_scorm
+            WHERE estudiante_id = %s AND moodle_courseid = %s AND LOWER(estado) IN ({marcadores_s})
+            GROUP BY moodle_scormid""",
+        (estudiante_id, course_id, *estados_scorm),
     )
     quiz = fetch_all(
         f"""SELECT moodle_quizid AS id, MIN(fecha_registro) AS fecha
@@ -276,12 +272,7 @@ def _progreso_cohorte(course_id: int, desde_semana: datetime) -> List[Dict[str, 
     return fetch_all(
         f"""SELECT ce.estudiante_id,
                    (SELECT COUNT(*) FROM actividades_curso a WHERE a.moodle_courseid = %s) AS total,
-                   (SELECT COUNT(*) FROM historico_scorm h
-                      JOIN (SELECT estudiante_id, moodle_scormid, MAX(numero_intento) ult
-                            FROM historico_scorm WHERE moodle_courseid = %s
-                            GROUP BY estudiante_id, moodle_scormid) u
-                        ON u.estudiante_id = h.estudiante_id AND u.moodle_scormid = h.moodle_scormid
-                       AND u.ult = h.numero_intento
+                   (SELECT COUNT(DISTINCT h.moodle_scormid) FROM historico_scorm h
                      WHERE h.estudiante_id = ce.estudiante_id AND h.moodle_courseid = %s
                        AND LOWER(h.estado) IN ({ms})) AS scorm_ok,
                    (SELECT COUNT(DISTINCT q.moodle_quizid) FROM historico_cuestionarios q
@@ -294,7 +285,7 @@ def _progreso_cohorte(course_id: int, desde_semana: datetime) -> List[Dict[str, 
             FROM curso_estudiantes ce
             JOIN cursos c ON c.id = ce.curso_id
             WHERE c.moodle_courseid = %s AND (ce.rol IS NULL OR ce.rol = 'student')""",
-        (course_id, course_id, course_id, *estados_scorm, course_id, *estados_quiz,
+        (course_id, course_id, *estados_scorm, course_id, *estados_quiz,
          course_id, desde_semana, course_id, desde_semana, course_id),
     )
 

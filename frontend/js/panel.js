@@ -52,6 +52,10 @@
     var ok = v.filter(function (x) { return x === true; }).length;
     return { ok: ok, total: v.length, pct: pct(ok, v.length) };
   }
+  // Exámenes guiados: no tienen preguntas, se informa el avance de pasos
+  function sinAciertos(a, texto) {
+    return a.avance ? a.avance.vistos + " / " + a.avance.total + " pasos vistos" : texto;
+  }
   function fechaHtml(f) {
     var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(f || "");
     if (!m) return esc(f || "—");
@@ -120,7 +124,7 @@
     return data.intentos_scorm.map(function (a) {
       var m = metrics(a.results);
       return { key: "s" + a.scorm_id, tipo: "scorm", nombre: a.nombre, intento: a.intento, pct: m.total ? m.pct : null,
-        raw: m.total ? m.ok + "/" + m.total + " aciertos" : "sin preguntas respondidas", seg: Number(a.segundos) || 0,
+        raw: m.total ? m.ok + "/" + m.total + " aciertos" : sinAciertos(a, "sin preguntas respondidas"), seg: Number(a.segundos) || 0,
         seccion: a.seccion || "General", seccionNum: a.seccion_numero || 0 };
     }).concat(data.intentos_quiz.map(function (a) {
       return { key: "q" + a.quiz_id, tipo: "quiz", nombre: a.nombre, intento: a.intento, pct: quizPct(a),
@@ -314,7 +318,7 @@
     thead.innerHTML = "<tr><th>Pregunta</th>" + parsed.map(function (p) { return '<th class="center">Intento ' + p.intento + "</th>"; }).join("") + "</tr>";
     if (!qids.length) {
       var p0 = parsed[0];
-      tbody.innerHTML = '<tr><td colspan="' + (parsed.length + 1) + '" class="empty">Sin preguntas respondidas aún (' +
+      tbody.innerHTML = '<tr><td colspan="' + (parsed.length + 1) + '" class="empty">' + esc(p0.avance ? "Resolución guiada, sin preguntas: " + sinAciertos(p0) : "Sin preguntas respondidas aún") + " (" +
         esc(traducirEstado(p0.estado).texto.toLowerCase()) + ", " + fmtTiempo(p0.segundos) + ").</td></tr>";
       return;
     }
@@ -342,7 +346,7 @@
     return data.intentos_scorm.map(function (a) {
       var m = metrics(a.results);
       return { fecha: a.fecha, tipo: "SCORM", actividad: a.nombre, intento: a.intento, estado: a.estado, segundos: Number(a.segundos) || 0,
-        resultado: m.total ? m.ok + " / " + m.total + " aciertos (" + m.pct + "%)" : "Sin preguntas respondidas" };
+        resultado: m.total ? m.ok + " / " + m.total + " aciertos (" + m.pct + "%)" : sinAciertos(a, "Sin preguntas respondidas") };
     }).concat(data.intentos_quiz.map(function (a) {
       return { fecha: a.fecha, tipo: "Cuestionario", actividad: a.nombre, intento: a.intento, estado: a.estado, segundos: (Number(a.minutos) || 0) * 60,
         resultado: fmtPuntos(a.nota) + " / " + fmtPuntos(a.nota_maxima) + " aciertos (" + quizPct(a) + "%)" };
@@ -443,14 +447,16 @@
     $("sendBtn").disabled = false; $("msgs").scrollTop = $("msgs").scrollHeight;
   }
   async function startChat() {
-    chatSessionId = "s_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+    var sesion = chatSessionId = "s_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
     $("msgs").innerHTML = "";
     var typing = add("bot", '<span class="dots" aria-label="El tutor está escribiendo"><i></i><i></i><i></i></span>');
     try {
       var s = await API.saludo(courseId);
+      if (sesion !== chatSessionId) return; // saludo atrasado de otro curso
       typing.innerHTML = rich(s.mensaje);
       mostrarSugerencias(s.sugerencias && s.sugerencias.length ? s.sugerencias : SUGERENCIAS);
     } catch (e) {
+      if (sesion !== chatSessionId) return;
       typing.textContent = "Hola. Soy tu tutor: no te daré respuestas de la materia, pero te ayudaré a planificar tu semana y a reflexionar sobre tu avance. ¿Por dónde quieres empezar?";
       mostrarSugerencias(SUGERENCIAS);
     }
@@ -467,7 +473,9 @@
   }
 
   async function cargarCurso() {
-    var res = await Promise.all([API.lad(courseId), API.progreso(courseId)]);
+    var pedido = courseId;
+    var res = await Promise.all([API.lad(pedido), API.progreso(pedido)]);
+    if (pedido !== courseId) return; // cambió de curso mientras cargaba: respuesta atrasada
     data = res[0];
     data.intentos_scorm = data.intentos_scorm || [];
     data.intentos_quiz = data.intentos_quiz || [];

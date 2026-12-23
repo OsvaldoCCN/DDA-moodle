@@ -88,6 +88,9 @@ def consultar_esfuerzo_scorm(estudiante_id: EstudianteId, moodle_courseid: Curso
                     resp = a["answers"].get(pid)
                     extra = f" (marcó: {resp})" if resp is not None else ""
                     lineas.append(f"    * {pid}: {'correcta' if ok else 'incorrecta'}{extra}")
+            elif a.get("avance"):
+                av = a["avance"]
+                lineas.append(f"  Resolución guiada (sin preguntas): vio {av['vistos']} de {av['total']} pasos.")
             else:
                 lineas.append("  Sin respuestas registradas en este intento.")
         return "\n".join(lineas)
