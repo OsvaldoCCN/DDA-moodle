@@ -41,6 +41,8 @@
 .hero { display: flex; justify-content: space-between; align-items: end; gap: var(--space-4); flex-wrap: wrap; }
 .hero h1 { font-size: var(--fs-xl); margin-top: var(--space-1); }
 .hero-note { color: var(--color-ink-soft); font-size: var(--fs-sm); max-width: 52ch; }
+/* Alto fijo: el texto aparece después y no debe mover el panel */
+.sync-info { color: var(--color-ink-soft); font-size: var(--fs-xs); min-height: 1.5em; }
 .section-title { font-size: var(--fs-lg); margin-top: var(--space-4); }
 
 /* ---------- Tarjetas ---------- */

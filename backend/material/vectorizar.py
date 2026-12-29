@@ -49,23 +49,26 @@ def vectorizar(course_id: int, base: Vectorial, embeber: Callable[[List[str]], L
     return len(pendientes), len(sobran)
 
 
-def main() -> int:
+def vectorizar_curso(course_id: int) -> bool:
     from core.embeddings import vectores_documentos
 
+    base = conectar()
+    if base is None:
+        logger.error("Falta QDRANT_URL en backend/.env")
+        return False
+    nuevos, retirados = vectorizar(course_id, base, vectores_documentos)
+    logger.info("Curso %s: %s fragmentos vectorizados, %s retirados, %s en total",
+                course_id, nuevos, retirados, len(base.guardados(course_id)))
+    return True
+
+
+def main() -> int:
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     logger.setLevel(logging.INFO)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--curso", type=int, action="append", help="id del curso en Moodle (repetible)")
     args = ap.parse_args()
-    base = conectar()
-    if base is None:
-        logger.error("Falta QDRANT_URL en backend/.env")
-        return 1
-    for c in args.curso or settings.cursos_activos:
-        nuevos, retirados = vectorizar(c, base, vectores_documentos)
-        logger.info("Curso %s: %s fragmentos vectorizados, %s retirados, %s en total",
-                    c, nuevos, retirados, len(base.guardados(c)))
-    return 0
+    return 0 if all([vectorizar_curso(c) for c in args.curso or settings.cursos_activos]) else 1
 
 
 if __name__ == "__main__":

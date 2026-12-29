@@ -499,6 +499,20 @@
     renderAvance(); renderCharts(); renderMatrix(); renderLog();
   }
 
+  // Trae de Moodle lo último del estudiante, con el panel ya a la vista
+  async function buscarNovedades() {
+    var pedido = courseId, info = $("syncInfo");
+    info.textContent = "Buscando tu actividad más reciente en Moodle…";
+    var texto = "No se pudo consultar Moodle: puede faltar lo último que hiciste.";
+    try {
+      var r = await API.actualizar(pedido);
+      if (pedido !== courseId) return;
+      if (r.cambios) await cargarCurso();
+      if (r.estado !== "no_disponible") texto = "Datos al día con Moodle.";
+    } catch (e) { if (manejarAuth(e)) return; }
+    if (pedido === courseId) info.textContent = texto;
+  }
+
   // ---------------------------------------------------------------- eventos
   $("composer").addEventListener("submit", function (e) { e.preventDefault(); send($("msg").value); });
   $("msg").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 140) + "px"; });
@@ -517,7 +531,7 @@
   $("goalCancel").addEventListener("click", function () { $("goalDialog").close(); });
   $("courseSelect").addEventListener("change", function (e) {
     courseId = Number(e.target.value); SESSION.setCourse(courseId); scormSel = null;
-    USO.abrir(courseId); startChat(); cargarCurso().catch(function (er) { manejarAuth(er); });
+    USO.abrir(courseId); startChat(); cargarCurso().then(buscarNovedades).catch(function (er) { manejarAuth(er); });
   });
 
   (async function init() {
@@ -541,6 +555,7 @@
       USO.observar({ racha: "kpiStreak", semana: "weekMin", avance: "progressPct", comparacion: "kpiSocial", constancia: "heatmap",
         secciones: "skills", preguntas: "matrix-body", tiempo: "chart-tiempo", rendimiento: "chart-evolucion", bitacora: "log-body" });
       startChat();
+      buscarNovedades();
     } catch (er) {
       if (manejarAuth(er)) return;
       SESSION.clear();

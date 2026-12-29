@@ -44,6 +44,7 @@
     me: function () { return http("GET", "/api/me"); },
     lad: function (courseId) { return http("GET", "/api/lad" + q(courseId)); },
     progreso: function (courseId) { return http("GET", "/api/progreso" + q(courseId)); },
+    actualizar: function (courseId) { return http("POST", "/api/actualizar" + q(courseId)); },
     guardarMetas: function (courseId, nota, minutos) {
       return http("PUT", "/api/metas", { course_id: Number(courseId), meta_nota_porcentaje: Number(nota), meta_minutos_semanales: Number(minutos) });
     },
@@ -155,6 +156,7 @@
     me: async function () { await sleep(120); return { estudiante: { id: 1, anon_id: "usr-demo01", nombre: "Camila Rojas" }, cursos: [{ course_id: 5, nombre_corto: "CALC-I", nombre_completo: "Cálculo I · Piloto" }] }; },
     lad: async function () { await sleep(200); return mockLad(); },
     progreso: async function () { await sleep(200); return mockProgreso(); },
+    actualizar: async function () { await sleep(900); return { estado: "actualizado", cambios: 0 }; },
     guardarMetas: async function (c, n, m) { await sleep(150); MOCK_METAS = { nota: n, minutos: m }; return { meta_nota_porcentaje: n, meta_minutos_semanales: m }; },
     chat: async function (c, m) {
       await sleep(700); var r = mockReply(m);

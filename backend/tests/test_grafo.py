@@ -114,3 +114,19 @@ def test_rechazo_dice_donde_esta_el_tema_sin_usar_el_modelo(grafo):
     ultimo = e["messages"][-1]
     assert ultimo.name == "gatekeeper_rejected"
     assert "«Inecuaciones», pantalla 19 de 31 (Distancia)" in ultimo.content
+
+
+def test_actualizar_desde_moodle_va_antes_que_las_demas(grafo, monkeypatch):
+    app = grafo()
+    import agent.nodes
+    orden = []
+    import agent.tools
+    monkeypatch.setattr(agent.tools.actualizar_desde_moodle, "func",
+                        lambda estudiante_id, moodle_courseid, actividad="": orden.append("actualizar") or "al día")
+    monkeypatch.setattr(agent.tools.consultar_progreso, "func",
+                        lambda estudiante_id, moodle_courseid: orden.append("progreso") or "45 min")
+    monkeypatch.setattr(agent.nodes, "llm_with_tools", type("L", (), {"invoke": lambda s, m: AIMessage(content="", tool_calls=[
+        {"name": "consultar_progreso", "args": {}, "id": "a"}, {"name": "actualizar_desde_moodle", "args": {}, "id": "b"}])})())
+    e = _invocar(app)
+    assert orden == ["actualizar", "progreso"]
+    assert [m.tool_call_id for m in e["messages"] if m.type == "tool"] == ["b", "a"]

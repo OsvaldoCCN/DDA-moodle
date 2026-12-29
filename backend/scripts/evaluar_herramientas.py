@@ -13,6 +13,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from agent.nodes import data_orchestrator_node
 
 TEMA, CURSO, REPASO = "buscar_material:tema", "buscar_material:curso", "consultar_repaso"
+ACTUALIZAR = "actualizar_desde_moodle"
 # (conversación previa [(estudiante, tutor)], mensaje, herramienta esperada)
 CASOS = [
     ([], "no entiendo los límites laterales, ¿dónde los repaso?", TEMA),
@@ -29,6 +30,10 @@ CASOS = [
     ([], "¿en qué me equivoqué?", REPASO),
     ([], "quiero volver a intentar el último SCORM, ¿qué miro antes?", REPASO),
     ([], "¿cómo voy esta semana?", "consultar_progreso"),
+    ([], "acabo de terminar el SCORM de función inversa", ACTUALIZAR),
+    ([], "recién hice la formativa 2, ¿cómo me fue?", ACTUALIZAR),
+    ([], "ya terminé el SCORM pero no me aparece en el panel", ACTUALIZAR),
+    ([("¿Cómo voy?", "Llevas 45 minutos esta semana.")], "pero si recién hice un SCORM", ACTUALIZAR),
 ]
 
 
@@ -44,6 +49,8 @@ def main() -> None:
         r = data_orchestrator_node({"messages": msgs + [HumanMessage(content=mensaje)], "user_message": mensaje})
         elegidas = pedidas(r["plan_orquestador"])
         ok += esperada in elegidas
+        if ACTUALIZAR in elegidas and esperada != ACTUALIZAR:
+            print(f"  - «{mensaje}»: consultó Moodle sin necesidad")
         if esperada not in elegidas:
             print(f"  - «{mensaje}»: eligió {', '.join(sorted(elegidas)) or 'ninguna'} (esperada {esperada})")
     print(f"Herramienta correcta: {ok}/{len(CASOS)}")

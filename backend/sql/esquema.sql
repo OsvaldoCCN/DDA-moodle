@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS curso_estudiantes (
     curso_id INT NOT NULL,
     rol VARCHAR(50) DEFAULT 'student',
     fecha_enrolamiento DATETIME DEFAULT CURRENT_TIMESTAMP,
+    sincronizado_ts BIGINT NULL COMMENT 'Hora Unix de la última sincronización completa de sus datos',
     FOREIGN KEY (estudiante_id) REFERENCES estudiantes(id) ON DELETE CASCADE,
     FOREIGN KEY (curso_id) REFERENCES cursos(id) ON DELETE CASCADE,
     UNIQUE KEY unique_estudiante_curso_rel (estudiante_id, curso_id)

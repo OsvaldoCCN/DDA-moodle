@@ -64,6 +64,7 @@ class Settings:
     moodle_url: Optional[str] = field(default_factory=lambda: (_env("MOODLE_URL") or "").rstrip("/") or None)
     moodle_token: Optional[str] = field(default_factory=lambda: _env("MOODLE_TOKEN"))
     moodle_timeout_s: int = field(default_factory=lambda: _env_int("MOODLE_TIMEOUT_S", 30))
+    minutos_sync: int = field(default_factory=lambda: max(1, _env_int("MINUTOS_SYNC", 30)))
     cursos_activos: List[int] = field(
         default_factory=lambda: [int(x) for x in _env_list("CURSOS_ACTIVOS", "5") if x.isdigit()]
     )

@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Iterator, Optional
 
 import requests
 
@@ -13,14 +16,41 @@ logger = logging.getLogger(__name__)
 _session = requests.Session()
 
 
-def call_moodle_api(wsfunction: str, **kwargs) -> Optional[Any]:
-    """Llama a una función del WS de Moodle. Devuelve el JSON o None si hubo error.
+# Momento (time.monotonic) en que se deja de esperar a Moodle; None: solo rige MOODLE_TIMEOUT_S
+_limite: ContextVar[Optional[float]] = ContextVar("limite_moodle", default=None)
+
+
+class MoodleNoDisponible(RuntimeError):
+    """Moodle no respondió o rechazó el token: no se sabe si hay datos nuevos."""
+
+
+@contextmanager
+def plazo(segundos: float) -> Iterator[None]:
+    """Límite para TODAS las llamadas del bloque juntas, cuando hay alguien esperando."""
+    ficha = _limite.set(time.monotonic() + segundos)
+    try:
+        yield
+    finally:
+        _limite.reset(ficha)
+
+
+def _espera() -> float:
+    if _limite.get() is None:
+        return settings.moodle_timeout_s
+    queda = _limite.get() - time.monotonic()
+    if queda <= 0:
+        raise MoodleNoDisponible("se agotó el tiempo")
+    return min(settings.moodle_timeout_s, queda)
+
+
+def consultar(wsfunction: str, **kwargs) -> Optional[Any]:
+    """Llama a una función del WS de Moodle. Devuelve el JSON, o None si Moodle rechaza esa consulta.
+    Lanza MoodleNoDisponible si no hubo respuesta: no es lo mismo que "no hay datos".
 
     Las listas se expanden al formato de Moodle: ids=[1, 2] -> ids[0]=1&ids[1]=2.
     """
     if not settings.moodle_token or not settings.moodle_url:
-        logger.error("Faltan MOODLE_TOKEN o MOODLE_URL en el entorno.")
-        return None
+        raise MoodleNoDisponible("faltan MOODLE_TOKEN o MOODLE_URL")
 
     payload = {"wstoken": settings.moodle_token, "wsfunction": wsfunction, "moodlewsrestformat": "json"}
     for key, value in kwargs.items():
@@ -34,22 +64,31 @@ def call_moodle_api(wsfunction: str, **kwargs) -> Optional[Any]:
         response = _session.post(
             f"{settings.moodle_url}/webservice/rest/server.php",
             data=payload,
-            timeout=settings.moodle_timeout_s,
+            timeout=_espera(),
         )
         response.raise_for_status()
         data = response.json()
     except ValueError:
-        logger.error("Moodle devolvió una respuesta no JSON para %s", wsfunction)
-        return None
+        raise MoodleNoDisponible(f"respuesta no JSON en {wsfunction}") from None
     except requests.exceptions.RequestException as e:
-        # No se registra la URL completa para no filtrar el token en los logs
-        logger.error("Error de red al llamar %s: %s", wsfunction, type(e).__name__)
-        return None
+        # Sin la URL completa ni el error original, para no filtrar el token en los logs
+        raise MoodleNoDisponible(f"{type(e).__name__} en {wsfunction}") from None
 
     if isinstance(data, dict) and data.get("exception"):
+        if data.get("errorcode") == "invalidtoken":
+            raise MoodleNoDisponible("token inválido")
         logger.error("Moodle [%s] en %s: %s", data.get("errorcode"), wsfunction, data.get("message"))
         return None
     return data
+
+
+def call_moodle_api(wsfunction: str, **kwargs) -> Optional[Any]:
+    """Como consultar(), pero devuelve None también si Moodle no responde."""
+    try:
+        return consultar(wsfunction, **kwargs)
+    except MoodleNoDisponible as e:
+        logger.error("Moodle no disponible: %s", e)
+        return None
 
 
 def obtener_id_por_correo_en_curso(correo: str, course_id: int) -> Optional[int]:

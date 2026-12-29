@@ -15,6 +15,7 @@ from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
 from core.db import fetch_all
+from services import actualizacion as actualizacion_service
 from services import busqueda as busqueda_service
 from services import lad as lad_service
 from services import progreso as progreso_service
@@ -35,6 +36,17 @@ def _lad(estudiante_id: int, moodle_courseid: int):
     if lad is None:
         raise LookupError("estudiante inexistente")
     return lad
+
+
+@tool
+def actualizar_desde_moodle(estudiante_id: EstudianteId, moodle_courseid: CursoId, actividad: str = "") -> str:
+    """Trae de Moodle lo último que hizo el estudiante. Úsala SOLO si dice que acaba de hacer o terminar algo, o que
+    le falta algo en sus datos. En `actividad` pon el nombre del SCORM o cuestionario si lo dijo; si no, déjala vacía."""
+    try:
+        return actualizacion_service.texto(actualizacion_service.actualizar(estudiante_id, moodle_courseid, actividad))
+    except Exception:
+        logger.exception("Error en actualizar_desde_moodle")
+        return ERROR_GENERICO
 
 
 @tool
@@ -329,6 +341,7 @@ def guardar_meta_semanal(
 HERRAMIENTAS_ESCRITURA = {"registrar_compromiso", "actualizar_compromiso", "guardar_meta_semanal"}
 
 tools = [
+    actualizar_desde_moodle,
     consultar_lad_estudiante,
     consultar_progreso,
     consultar_plazos,

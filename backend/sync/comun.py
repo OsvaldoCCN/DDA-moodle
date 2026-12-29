@@ -1,5 +1,5 @@
-"""Lógica de sincronización compartida entre `sincronizador` (periódico) y `sinc_manual`
-(registro inicial). Antes estaba duplicada en ambos archivos.
+"""Lógica de sincronización compartida entre el curso completo (sync/curso.py) y la actualización de un
+estudiante en el momento (services/actualizacion.py).
 
 El esquema (tablas y columnas) se crea con los scripts de backend/sql/; aquí ya no se
 ejecutan ALTER TABLE en tiempo de ejecución.
@@ -7,15 +7,66 @@ ejecutan ALTER TABLE en tiempo de ejecución.
 from __future__ import annotations
 
 import logging
+import time
+from contextlib import contextmanager
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
-from sync.moodle_client import call_moodle_api
+from sync.moodle_client import call_moodle_api, consultar
 from sync.moodle_parser import MoodleSRLParser
 
 logger = logging.getLogger(__name__)
 
 MapaSecciones = Dict[Tuple[str, int], Tuple[int, Optional[str]]]
+
+# Moodle anota el último acceso como mucho una vez por minuto, y su reloj puede no coincidir con el nuestro
+MARGEN_ACCESO_S = 300
+DURACION_ESTRUCTURA_S = 3600
+_memoria: Dict[Tuple, Tuple[float, Any]] = {}
+
+
+def recordar(clave: Tuple, segundos: float, obtener: Callable[[], Any]) -> Any:
+    """Evita repetir una consulta que da lo mismo para todos los estudiantes. No recuerda respuestas vacías."""
+    guardado = _memoria.get(clave)
+    if guardado and guardado[0] > time.monotonic():
+        return guardado[1]
+    valor = obtener()
+    if valor:
+        _memoria[clave] = (time.monotonic() + segundos, valor)
+    return valor
+
+
+def hay_novedades(ultimo_acceso: Optional[int], sincronizado_ts: Optional[int]) -> bool:
+    """¿Pudo hacer algo en el curso desde la última sincronización? Horas Unix."""
+    if ultimo_acceso is None:  # Moodle no lo informa: hay que consultar
+        return True
+    if ultimo_acceso == 0:  # nunca entró
+        return False
+    return sincronizado_ts is None or ultimo_acceso > sincronizado_ts - MARGEN_ACCESO_S
+
+
+def marcar_sincronizado(cursor, estudiante_id: int, course_id: int, momento: int) -> None:
+    cursor.execute(
+        """UPDATE curso_estudiantes ce JOIN cursos c ON c.id = ce.curso_id SET ce.sincronizado_ts = %s
+           WHERE ce.estudiante_id = %s AND c.moodle_courseid = %s""",
+        (momento, estudiante_id, course_id))
+
+
+@contextmanager
+def bloqueo(con, cursor, estudiante_id: int, course_id: int, espera_s: int = 60) -> Iterator[None]:
+    """Impide que dos procesos actualicen a la vez al mismo estudiante: los dos verían el mismo estado previo
+    y sumarían dos veces los minutos del día. Hay que confirmar (commit) dentro del bloque."""
+    nombre = f"dda_sync_{course_id}_{estudiante_id}"
+    con.commit()  # para leer lo que haya dejado el otro proceso, y no una foto anterior
+    cursor.execute("SELECT GET_LOCK(%s, %s) AS ok", (nombre, espera_s))
+    if cursor.fetchone()["ok"] != 1:
+        raise TimeoutError("otro proceso está actualizando a este estudiante")
+    try:
+        yield
+    finally:
+        con.rollback()  # sin efecto si ya se confirmó
+        cursor.execute("SELECT RELEASE_LOCK(%s) AS ok", (nombre,))
+        cursor.fetchone()
 
 
 def _ts_a_fecha(ts) -> Optional[datetime]:
@@ -68,11 +119,28 @@ def _registrar_actividad(cursor, estudiante_id: int, course_id: int, tipo: str, 
 
 
 def obtener_actividades(course_id: int) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    raw_quizzes = call_moodle_api("mod_quiz_get_quizzes_by_courses", courseids=[course_id])
-    raw_scorms = call_moodle_api("mod_scorm_get_scorms_by_courses", courseids=[course_id])
+    """Lanza MoodleNoDisponible: con una lista vacía por error, se darían por revisadas actividades que no se vieron."""
+    raw_quizzes = consultar("mod_quiz_get_quizzes_by_courses", courseids=[course_id])
+    raw_scorms = consultar("mod_scorm_get_scorms_by_courses", courseids=[course_id])
     quizzes = MoodleSRLParser.limpiar_quizzes(raw_quizzes) if raw_quizzes else []
     scorms = MoodleSRLParser.limpiar_scorms(raw_scorms) if raw_scorms else []
     return quizzes, scorms
+
+
+def puntajes_quiz(course_id: int) -> Dict[int, Any]:
+    """{quiz_id: puntaje máximo}"""
+    def obtener():
+        raw = consultar("mod_quiz_get_quizzes_by_courses", courseids=[course_id])
+        return {q["quiz_id"]: q.get("puntaje_maximo") for q in (MoodleSRLParser.limpiar_quizzes(raw) if raw else [])}
+    return recordar(("quizzes", course_id), DURACION_ESTRUCTURA_S, obtener)
+
+
+def scos_de(scorm_id: int) -> List[int]:
+    """Partes del SCORM que guardan avance. Las que no se pueden abrir (carpetas) nunca tienen."""
+    def obtener():
+        scoes = (consultar("mod_scorm_get_scorm_scoes", scormid=scorm_id) or {}).get("scoes") or []
+        return [s["id"] for s in scoes if s.get("launch")] or [s["id"] for s in scoes]
+    return recordar(("scos", scorm_id), DURACION_ESTRUCTURA_S, obtener)
 
 
 def sincronizar_secciones(cursor, course_id: int) -> MapaSecciones:
@@ -129,7 +197,7 @@ def guardar_catalogo(cursor, course_id: int, quizzes, scorms, mapa: MapaSeccione
 
 
 def sincronizar_intentos_quiz(cursor, moodle_userid, estudiante_id, course_id, quiz_id, puntaje_maximo=None) -> int:
-    raw = call_moodle_api("mod_quiz_get_user_attempts", quizid=quiz_id, userid=moodle_userid)
+    raw = consultar("mod_quiz_get_user_attempts", quizid=quiz_id, userid=moodle_userid)
     if not raw:
         return 0
     intentos = MoodleSRLParser.limpiar_intentos_cuestionario(raw, puntaje_maximo)
@@ -151,21 +219,31 @@ def sincronizar_intentos_quiz(cursor, moodle_userid, estudiante_id, course_id, q
     return len(intentos)
 
 
-def sincronizar_tracking_scorm(cursor, moodle_userid, estudiante_id, course_id, scorm_id, max_intentos: int = 50) -> int:
-    """Guarda todos los intentos (1, 2, 3...) de un SCORM. Devuelve cuántos se guardaron."""
-    res_scoes = call_moodle_api("mod_scorm_get_scorm_scoes", scormid=scorm_id)
-    if not res_scoes or "scoes" not in res_scoes:
+def sincronizar_tracking_scorm(cursor, moodle_userid, estudiante_id, course_id, scorm_id, completo: bool = True,
+                               max_intentos: int = 50) -> int:
+    """Guarda los intentos (1, 2, 3...) de un SCORM. Devuelve cuántos se guardaron. Si no es completo, parte
+    del último intento guardado: los anteriores ya no cambian."""
+    scos = scos_de(scorm_id)
+    if not scos:
         return 0
 
+    desde = 1
+    if not completo:
+        cursor.execute(
+            """SELECT MAX(numero_intento) AS ultimo FROM historico_scorm
+               WHERE estudiante_id = %s AND moodle_courseid = %s AND moodle_scormid = %s""",
+            (estudiante_id, course_id, scorm_id))
+        desde = cursor.fetchone()["ultimo"] or 1
+
     guardados = 0
-    for intento in range(1, max_intentos + 1):
+    for intento in range(desde, max_intentos + 1):
         estado, tiempo, puntaje, suspend, fecha_ts = "incomplete", 0, 0.0, None, 0
         inicio_ts = 0
         hubo_interaccion = hay_tracks = False
 
-        for sco in res_scoes["scoes"]:
-            tracks = call_moodle_api(
-                "mod_scorm_get_scorm_sco_tracks", userid=moodle_userid, scoid=sco.get("id"), attempt=intento
+        for sco in scos:
+            tracks = consultar(
+                "mod_scorm_get_scorm_sco_tracks", userid=moodle_userid, scoid=sco, attempt=intento
             )
             if not (tracks and "data" in tracks and "tracks" in tracks["data"]):
                 continue
@@ -204,23 +282,29 @@ def sincronizar_tracking_scorm(cursor, moodle_userid, estudiante_id, course_id, 
     return guardados
 
 
-def sincronizar_estudiante(cursor, est: Dict[str, Any], course_id: int, quizzes, scorms) -> None:
+def sincronizar_estudiante(cursor, est: Dict[str, Any], course_id: int, quizzes, scorms,
+                           completo: bool = True) -> None:
     for quiz in quizzes:
         sincronizar_intentos_quiz(cursor, est["moodle_userid"], est["id"], course_id, quiz["quiz_id"],
                                   quiz.get("puntaje_maximo"))
     for scorm in scorms:
-        sincronizar_tracking_scorm(cursor, est["moodle_userid"], est["id"], course_id, scorm["scorm_id"])
+        sincronizar_tracking_scorm(cursor, est["moodle_userid"], est["id"], course_id, scorm["scorm_id"], completo)
 
 
-def registrar_curso(cur, course_id: int) -> int:
-    """Crea o actualiza el curso con su nombre en Moodle y devuelve su id local."""
-    raw = call_moodle_api("core_course_get_courses_by_field", field="id", value=course_id)
-    cursos = (raw or {}).get("courses") or []
-    info = cursos[0] if cursos else {}
-    if not info:
-        info = _curso_desde_matriculados(cur, course_id)
-    if not info:
-        logger.warning("Moodle no devolvió el nombre del curso %s", course_id)
+def nombre_del_curso(course_id: int, usuarios: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """{shortname, fullname}, o vacío si no se pudo saber. Se busca entre los cursos de algún matriculado: la función
+    más directa (core_course_get_courses_by_field) no está habilitada en el Moodle de la universidad."""
+    for u in usuarios[:3]:
+        cursos = call_moodle_api("core_enrol_get_users_courses", userid=u["id"])
+        curso = next((c for c in cursos if isinstance(c, dict) and c.get("id") == course_id), None) if isinstance(cursos, list) else None
+        if curso:
+            return curso
+    logger.warning("Moodle no devolvió el nombre del curso %s", course_id)
+    return {}
+
+
+def registrar_curso(cur, course_id: int, info: Dict[str, Any]) -> int:
+    """Crea o actualiza el curso y devuelve su id local."""
     cur.execute(
         """INSERT INTO cursos (moodle_courseid, nombre_corto, nombre_completo)
            VALUES (%s, %s, %s)
@@ -230,22 +314,3 @@ def registrar_curso(cur, course_id: int) -> int:
     )
     cur.execute("SELECT id FROM cursos WHERE moodle_courseid = %s", (course_id,))
     return cur.fetchone()["id"]
-
-
-def _curso_desde_matriculados(cur, course_id: int) -> Dict[str, Any]:
-    """Respaldo si el token no permite core_course_get_courses_by_field: busca el curso
-    entre los cursos de un estudiante ya matriculado (core_enrol_get_users_courses)."""
-    cur.execute(
-        """SELECT e.moodle_userid FROM estudiantes e
-           JOIN curso_estudiantes ce ON ce.estudiante_id = e.id
-           JOIN cursos c ON c.id = ce.curso_id
-           WHERE c.moodle_courseid = %s LIMIT 1""",
-        (course_id,),
-    )
-    fila = cur.fetchone()
-    if not fila:
-        return {}
-    cursos = call_moodle_api("core_enrol_get_users_courses", userid=fila["moodle_userid"])
-    if not isinstance(cursos, list):
-        return {}
-    return next((c for c in cursos if isinstance(c, dict) and c.get("id") == course_id), {})

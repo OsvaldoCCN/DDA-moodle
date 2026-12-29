@@ -9,6 +9,7 @@ from datetime import date
 from typing import Any, Dict, List, Literal, Optional
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.prebuilt import ToolNode
 from pydantic import BaseModel, Field
 
@@ -21,10 +22,25 @@ from services import busqueda
 
 logger = logging.getLogger(__name__)
 
-tool_node = ToolNode(tools)
+_herramientas = ToolNode(tools)
+
+
+def tool_node(state: Dict[str, Any], config: RunnableConfig) -> Dict[str, Any]:
+    """Ejecuta las herramientas pedidas, a la vez. Si hay que actualizar desde Moodle, eso va primero: las demás
+    deben leer los datos ya actualizados."""
+    llamadas = state["messages"][-1].tool_calls
+    primero = [c for c in llamadas if c["name"] == ACTUALIZAR]
+    resto = [c for c in llamadas if c["name"] != ACTUALIZAR]
+    salida: List[Any] = []
+    for grupo in filter(None, (primero, resto)):
+        r = _herramientas.invoke({**state, "messages": [AIMessage(content="", tool_calls=grupo)]}, config)
+        salida += r["messages"]
+    return {"messages": salida}
+
 llm_with_tools = llm.bind_tools(tools)
 
 TURNOS_CONTEXTO_ENTRADA = 3
+ACTUALIZAR = "actualizar_desde_moodle"
 
 DIAS_PLANIFICABLES = 14
 MENSAJE_EMPATIA = "Entiendo que esto puede ser frustrante. "
@@ -112,6 +128,9 @@ def data_orchestrator_node(state: Dict[str, Any]) -> Dict[str, Any]:
     prompt = f"""Eres el orquestador de datos de un tutor socrático. Hoy es {hoy_texto()}.
 
 Decide qué herramientas necesitas para responder el ÚLTIMO mensaje (puedes usar varias a la vez):
+- actualizar_desde_moodle: SOLO si dice que acaba de hacer o terminar algo, o que falta algo en sus datos ("acabo de
+  terminar el SCORM de límites", "ya hice la formativa y no aparece"). Pídela junto con la que tenga los datos que quiere ver: si acaba de rendir un
+  cuestionario y pregunta cómo le fue, pide esta y consultar_rendimiento_cuestionarios.
 - consultar_progreso: racha diaria, minutos de esta semana vs. meta, secciones completadas, comparación con el curso, "¿cómo voy esta semana?".
 - consultar_lad_estudiante: resumen general del panel, avance total, promedio frente a su meta de logro, actividades.
 - consultar_plazos: qué cierra pronto o qué viene, para planificar o priorizar.

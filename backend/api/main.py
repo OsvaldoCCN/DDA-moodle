@@ -22,6 +22,7 @@ from agent.tools import HERRAMIENTAS_ESCRITURA
 from api.deps import Sesion, curso_autorizado, sesion_completa, sesion_cualquiera, verificar_matricula
 from core.config import PROJECT_DIR, settings
 from core.db import DatabaseError, execute, fetch_all
+from services import actualizacion
 from services import auth as auth_service
 from services import lad as lad_service
 from services import progreso as progreso_service
@@ -143,6 +144,13 @@ def progreso(course_id: int = Depends(curso_autorizado), sesion: Sesion = Depend
     return progreso_service.obtener_progreso(sesion.estudiante_id, course_id, meta_minutos)
 
 
+@app.post("/api/actualizar")
+def actualizar(course_id: int = Depends(curso_autorizado), sesion: Sesion = Depends(sesion_completa)):
+    """Trae de Moodle lo último del estudiante. El panel la llama después de mostrarse, sin hacerlo esperar."""
+    r = actualizacion.actualizar(sesion.estudiante_id, course_id, origen="panel", plazo_s=25)
+    return {"estado": r["estado"], "cambios": len(r["cambios"])}
+
+
 @app.put("/api/metas")
 def guardar_metas(datos: MetasIn, sesion: Sesion = Depends(sesion_completa)):
     verificar_matricula(sesion.estudiante_id, datos.course_id)
@@ -201,7 +209,7 @@ def chat(datos: ChatIn, sesion: Sesion = Depends(sesion_completa)):
     # La etiqueta de fase se muestra solo si guió la respuesta (no en contención ni en un rechazo)
     fase = r["fase"] if r["camino"] == r["fase"] else "indefinida"
     return {"respuesta": r["respuesta"], "fase": fase, "juez": r["juez"],
-            "interaccion_id": interaccion_id, "guardo_datos": bool(set(r["herramientas"]) & HERRAMIENTAS_ESCRITURA)}
+            "interaccion_id": interaccion_id, "guardo_datos": bool(set(r["herramientas"]) & (HERRAMIENTAS_ESCRITURA | {"actualizar_desde_moodle"}))}
 
 
 @app.get("/api/chat/saludo")
