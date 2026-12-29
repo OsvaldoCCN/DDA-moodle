@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
 from core.db import fetch_all
+from services import busqueda as busqueda_service
 from services import lad as lad_service
 from services import progreso as progreso_service
 from services import repaso as repaso_service
@@ -103,13 +104,28 @@ def consultar_esfuerzo_scorm(estudiante_id: EstudianteId, moodle_courseid: Curso
 @tool
 def consultar_repaso(estudiante_id: EstudianteId, moodle_courseid: CursoId) -> str:
     """Indica qué pantallas de los SCORMs conviene repasar según las preguntas que el estudiante
-    tiene incorrectas. Úsala para "¿qué debería repasar?", "¿en qué fallé?" o antes de reintentar."""
+    tiene incorrectas. Úsala para "¿qué debería repasar?", "¿en qué fallé?" o antes de reintentar.
+    No busca temas: si el estudiante nombra uno, usa buscar_material."""
     try:
         intentos = _lad(estudiante_id, moodle_courseid)["intentos_scorm"]
         material = repaso_service.pantallas_del_curso(moodle_courseid)
         return repaso_service.texto(repaso_service.errores_vigentes(intentos, material))
     except Exception:
         logger.exception("Error en consultar_repaso")
+        return ERROR_GENERICO
+
+
+@tool
+def buscar_material(consulta: str, sobre: Literal["tema", "curso"], moodle_courseid: CursoId) -> str:
+    """Busca en el material del curso.
+    `sobre`="tema": en qué SCORM y pantalla está un tema de materia ("¿dónde sale X?", "no entiendo X").
+    `sobre`="curso": duración de las unidades o del curso, cómo se organiza, qué se aprende, cómo se evalúa.
+    `consulta`: con las palabras del estudiante, pero con tildes y ortografía corregidas, y completa
+    aunque el tema lo haya dicho antes."""
+    try:
+        return busqueda_service.texto(busqueda_service.buscar(moodle_courseid, consulta, sobre))
+    except Exception:
+        logger.exception("Error en buscar_material")
         return ERROR_GENERICO
 
 
@@ -309,6 +325,7 @@ tools = [
     consultar_rendimiento_cuestionarios,
     consultar_esfuerzo_scorm,
     consultar_repaso,
+    buscar_material,
     consultar_historial_conversaciones,
     consultar_compromisos,
     registrar_compromiso,

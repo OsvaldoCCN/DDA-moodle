@@ -1,0 +1,53 @@
+"""Evalúa si el orquestador del tutor elige la herramienta correcta para ubicar temas o repasar errores.
+
+Uso (desde backend/; llama al LLM configurado, con un costo bajo):
+    python -m scripts.evaluar_herramientas
+
+Solo mira qué herramienta pide: no la ejecuta ni consulta datos de estudiantes. Va de a una pregunta
+para no agotar el margen de solicitudes simultáneas de OpenRouter.
+"""
+from __future__ import annotations
+
+from langchain_core.messages import AIMessage, HumanMessage
+
+from agent.nodes import data_orchestrator_node
+
+TEMA, CURSO, REPASO = "buscar_material:tema", "buscar_material:curso", "consultar_repaso"
+# (conversación previa [(estudiante, tutor)], mensaje, herramienta esperada)
+CASOS = [
+    ([], "no entiendo los límites laterales, ¿dónde los repaso?", TEMA),
+    ([], "¿qué reviso para entender la función inversa?", TEMA),
+    ([], "quiero repasar valor absoluto", TEMA),
+    ([], "¿dónde sale derivadas?", TEMA),
+    ([], "me cuesta sacar el dominio cuando hay raíces", TEMA),
+    ([], "¿en qué pantalla está el teorema del acotamiento?", TEMA),
+    ([("no entiendo los logaritmos", "Revisa el SCORM «Función Logaritmo», pantalla 3.")], "¿y las exponenciales?", TEMA),
+    ([], "¿cuánto dura la unidad 3?", CURSO),
+    ([], "¿cómo se evalúa el curso?", CURSO),
+    ([], "¿cuántas unidades tiene el curso?", CURSO),
+    ([], "¿qué debería repasar?", REPASO),
+    ([], "¿en qué me equivoqué?", REPASO),
+    ([], "quiero volver a intentar el último SCORM, ¿qué miro antes?", REPASO),
+    ([], "¿cómo voy esta semana?", "consultar_progreso"),
+]
+
+
+def pedidas(respuesta) -> set:
+    llamadas = getattr(respuesta, "tool_calls", None) or []
+    return {f"{c['name']}:{c['args'].get('sobre')}" if c["name"] == "buscar_material" else c["name"] for c in llamadas}
+
+
+def main() -> None:
+    ok = 0
+    for previos, mensaje, esperada in CASOS:
+        msgs = [m for u, t in previos for m in (HumanMessage(content=u), AIMessage(content=t))]
+        r = data_orchestrator_node({"messages": msgs + [HumanMessage(content=mensaje)], "user_message": mensaje})
+        elegidas = pedidas(r["plan_orquestador"])
+        ok += esperada in elegidas
+        if esperada not in elegidas:
+            print(f"  - «{mensaje}»: eligió {', '.join(sorted(elegidas)) or 'ninguna'} (esperada {esperada})")
+    print(f"Herramienta correcta: {ok}/{len(CASOS)}")
+
+
+if __name__ == "__main__":
+    main()

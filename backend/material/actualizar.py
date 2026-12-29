@@ -5,7 +5,8 @@ Uso (desde backend/):
     python -m material.actualizar --curso 6 --forzar   # vuelve a leer todo aunque no haya cambiado
 
 Se puede repetir cuando se quiera: solo procesa lo nuevo o modificado y retira lo que ya no está en
-Moodle. Los paquetes quedan en scorm_descargas/curso_<id>/scorm_<id>/paquete.zip (no se versionan).
+Moodle. También guarda los textos del curso elegidos en material/textos.py. Después hay que ejecutar
+material.vectorizar para que la búsqueda los encuentre. Los paquetes quedan en scorm_descargas/curso_<id>/scorm_<id>/paquete.zip (no se versionan).
 """
 from __future__ import annotations
 
@@ -23,11 +24,26 @@ import requests
 from core.config import BACKEND_DIR, settings
 from core.db import conexion_directa
 from material.lector import Material, leer
+from material.textos import SCORMID_TEXTOS, TEXTOS, leer_textos
 from sync.moodle_client import call_moodle_api
 
 logger = logging.getLogger(__name__)
 
 DESCARGAS = BACKEND_DIR / "scorm_descargas"
+
+
+def _pedir(url: str) -> bytes:
+    """Descarga un archivo de Moodle con el token del servicio web."""
+    if urlsplit(url)[:2] != urlsplit(settings.moodle_url)[:2]:
+        raise ValueError("Moodle no entregó una dirección de descarga válida")
+    try:
+        # El token va en el cuerpo, no en la dirección, para que no quede en registros
+        r = requests.post(url, data={"token": settings.moodle_token}, timeout=120, allow_redirects=False)
+    except requests.RequestException as e:
+        raise ValueError(f"error de red ({type(e).__name__})") from None
+    if r.status_code != 200:
+        raise ValueError(f"Moodle no entregó el archivo (HTTP {r.status_code})")
+    return r.content
 
 
 def descargar(scorm: dict, course_id: int) -> bytes:
@@ -39,21 +55,14 @@ def descargar(scorm: dict, course_id: int) -> bytes:
         if hashlib.sha1(datos).hexdigest() == sha1:
             return datos
 
-    url = scorm.get("packageurl") or ""
-    if urlsplit(url)[:2] != urlsplit(settings.moodle_url)[:2]:
-        raise ValueError("Moodle no entregó una dirección de descarga válida")
-    try:
-        # El token va en el cuerpo, no en la dirección, para que no quede en registros
-        r = requests.post(url, data={"token": settings.moodle_token}, timeout=120, allow_redirects=False)
-    except requests.RequestException as e:
-        raise ValueError(f"error de red ({type(e).__name__})") from None
-    if r.status_code != 200 or r.content[:2] != b"PK":
-        raise ValueError(f"Moodle no entregó un .zip (HTTP {r.status_code})")
-    if sha1 and hashlib.sha1(r.content).hexdigest() != sha1:
+    datos = _pedir(scorm.get("packageurl") or "")
+    if datos[:2] != b"PK":
+        raise ValueError("Moodle no entregó un .zip")
+    if sha1 and hashlib.sha1(datos).hexdigest() != sha1:
         raise ValueError("la descarga llegó incompleta o alterada")
     archivo.parent.mkdir(parents=True, exist_ok=True)
-    archivo.write_bytes(r.content)
-    return r.content
+    archivo.write_bytes(datos)
+    return datos
 
 
 def leer_paquete(datos: bytes) -> Material:
@@ -104,8 +113,22 @@ def guardar(cur, course_id: int, scorm_id: int, sha1: str, material: Material) -
          for f in material.fragmentos if f.reserva])
 
 
+def actualizar_textos(cur, course_id: int, sha1_previo: Optional[str], forzar: bool) -> None:
+    """Guarda los textos elegidos del curso como un paquete más (moodle_scormid = 0)."""
+    secciones = call_moodle_api("core_course_get_contents", courseid=course_id)
+    if not isinstance(secciones, list):
+        raise ValueError("Moodle no entregó el contenido del curso")
+    material = leer_textos(secciones, TEXTOS[course_id], _pedir)
+    sha1 = hashlib.sha1("".join(_hash(f) for f in material.fragmentos).encode()).hexdigest()
+    if sha1 == sha1_previo and not forzar:
+        logger.info("  = Textos del curso (sin cambios)")
+        return
+    guardar(cur, course_id, SCORMID_TEXTOS, sha1, material)
+    logger.info("  + Textos del curso: %s fragmentos", len(material.fragmentos))
+
+
 def actualizar_curso(course_id: int, forzar: bool = False) -> Optional[int]:
-    """Devuelve cuántos SCORM fallaron, o None si Moodle no entregó la lista."""
+    """Devuelve cuántos elementos (SCORM o textos) fallaron, o None si Moodle no entregó la lista."""
     res = call_moodle_api("mod_scorm_get_scorms_by_courses", courseids=[course_id])
     if not isinstance(res, dict) or "scorms" not in res:
         logger.error("Curso %s: no se pudo obtener la lista de SCORM; no se cambia nada.", course_id)
@@ -117,6 +140,7 @@ def actualizar_curso(course_id: int, forzar: bool = False) -> Optional[int]:
     try:
         cur.execute("SELECT id, moodle_scormid, sha1 FROM material_paquetes WHERE moodle_courseid = %s", (course_id,))
         previos = {p["moodle_scormid"]: p for p in cur.fetchall()}
+        textos = previos.pop(SCORMID_TEXTOS, None)  # no es un SCORM: no se retira por faltar en la lista
         for s in scorms:
             previo = previos.pop(s["id"], None)
             if previo and s.get("sha1hash") and previo["sha1"] == s["sha1hash"] and not forzar:
@@ -137,10 +161,18 @@ def actualizar_curso(course_id: int, forzar: bool = False) -> Optional[int]:
                 cur.execute("DELETE FROM material_paquetes WHERE id = %s", (p["id"],))
                 logger.info("  - SCORM %s retirado (ya no está en Moodle)", p["moodle_scormid"])
             con.commit()
+        if course_id in TEXTOS:
+            try:
+                actualizar_textos(cur, course_id, textos and textos["sha1"], forzar)
+                con.commit()
+            except ValueError as e:
+                con.rollback()
+                fallos += 1
+                logger.error("  ! Textos del curso: %s", e)
     finally:
         cur.close()
         con.close()
-    logger.info("Curso %s: %s SCORM revisados, %s con error", course_id, len(scorms), fallos)
+    logger.info("Curso %s: %s SCORM revisados, %s elementos con error", course_id, len(scorms), fallos)
     return fallos
 
 

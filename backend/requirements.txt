@@ -48,5 +48,8 @@ zstandard==0.25.0
 fastapi>=0.110
 uvicorn>=0.29
 
+# Base vectorial del RAG (misma versión que docker-compose.qdrant.yml)
+qdrant-client==1.21.0
+
 # Desarrollo / pruebas
 pytest>=8

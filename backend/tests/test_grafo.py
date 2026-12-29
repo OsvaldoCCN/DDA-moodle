@@ -35,7 +35,7 @@ class FakeLLM:
 
 @pytest.fixture
 def grafo(monkeypatch):
-    def construir(**kw):
+    def construir(encontrados=(), **kw):
         import agent.llm
         fake = FakeLLM(**kw)
         monkeypatch.setattr(agent.llm, "llm", fake)
@@ -43,6 +43,7 @@ def grafo(monkeypatch):
         import agent.tools
         monkeypatch.setattr(agent.tools.consultar_progreso, "func",
                             lambda estudiante_id, moodle_courseid: "Racha semanal: 3")
+        monkeypatch.setattr("services.busqueda.buscar", lambda curso, consulta: encontrados)
         import agent.nodes, agent.graph
         importlib.reload(agent.nodes)
         importlib.reload(agent.graph)
@@ -74,3 +75,11 @@ def test_rechazo_descarta_plan_del_orquestador(grafo):
     e = _invocar(grafo(entrada_valida=False, pedir_tool=True))
     assert [m.type for m in e["messages"]] == ["human", "ai"]
     assert e["messages"][-1].name == "gatekeeper_rejected"
+
+
+def test_rechazo_dice_donde_esta_el_tema_sin_usar_el_modelo(grafo):
+    tema = {"tipo": "teoria", "scorm": "Inecuaciones", "paquete": "X", "orden": 18, "total": 31, "titulo": "Distancia"}
+    e = _invocar(grafo(encontrados=[tema], entrada_valida=False))
+    ultimo = e["messages"][-1]
+    assert ultimo.name == "gatekeeper_rejected"
+    assert "«Inecuaciones», pantalla 19 de 31 (Distancia)" in ultimo.content

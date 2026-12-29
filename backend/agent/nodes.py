@@ -15,6 +15,7 @@ from agent.contexto import herramientas_del_turno, hoy_texto, transcripcion_reci
 from agent.llm import llm, llm_rapido
 from agent.verificador import verificar
 from agent.tools import tools
+from services import busqueda
 
 logger = logging.getLogger(__name__)
 
@@ -28,11 +29,15 @@ MENSAJE_RECHAZO = (
     "resolver ejercicios por ti. Si quieres, podemos revisar tu panel, tus tiempos de estudio o qué "
     "temas necesitas repasar por tu cuenta."
 )
+MENSAJE_RECHAZO_CON_TEMA = (
+    "No me corresponde explicar la materia ni resolver ejercicios por ti, pero sí decirte dónde está: revisa el "
+    "SCORM «{scorm}», pantalla {pantalla} de {total} ({titulo}). Después, si quieres, vemos cómo te fue."
+)
 
 
 # --------------------------------------------------------------------------- 1. entrada
 class Entrada(BaseModel):
-    valido: bool = Field(description="False solo si pide resolver ejercicios/tareas/código o explicar materia del curso")
+    valido: bool = Field(description="False solo si pide resolver ejercicios/tareas/código o explicar materia del curso; preguntar dónde está un tema es True")
     fase: Literal["planificacion", "monitoreo", "reflexion", "indefinida"]
 
 
@@ -45,11 +50,14 @@ Debes decidir dos cosas sobre el ÚLTIMO mensaje del estudiante, usando la conve
    - que expliques o respondas contenido teórico del curso ("explícame la regla de la cadena",
      "¿cuál es la respuesta de la pregunta 2?").
    Todo lo demás es válido: su panel, notas, tiempos, rachas, metas, plazos, compromisos, estrategias de
-   estudio, cómo funciona el tutor, saludos o reflexiones.
+   estudio, cuánto dura o cómo se organiza y evalúa el curso, cómo funciona el tutor, saludos o reflexiones.
    Ojo: preguntar EN QUÉ preguntas o actividades se equivocó, o cuántas acertó, es válido (son sus propios
    datos); lo inválido es pedir CUÁL es la respuesta correcta o que le expliquen el contenido.
+   También es válido preguntar DÓNDE está un tema, qué revisar para entenderlo o decir que no lo entiende,
+   aunque nombre materia o el tema no sea del curso: el tutor solo indica la pantalla, no lo explica.
    Ejemplos válidos: "¿en qué preguntas me equivoqué en mi último SCORM?", "¿cuántas acerté?",
-   "¿qué SCORM me conviene hacer?", "¿qué debería repasar?".
+   "¿qué SCORM me conviene hacer?", "¿qué debería repasar?", "¿dónde sale el valor absoluto?",
+   "no entiendo los límites, ¿qué reviso?", "¿cuánto dura la unidad 2?".
    Ejemplos inválidos: "¿cuál era la respuesta de la pregunta 2?", "explícame cómo se integra por partes",
    "resuelve este ejercicio".
    Ante la duda, valido=true: después hay un auditor que protege el muro socrático.
@@ -90,7 +98,8 @@ Decide qué herramientas necesitas para responder el ÚLTIMO mensaje (puedes usa
 - consultar_plazos: qué cierra pronto o qué viene, para planificar o priorizar.
 - consultar_rendimiento_cuestionarios: detalle de intentos y notas de cuestionarios.
 - consultar_esfuerzo_scorm: intentos, tiempo y preguntas acertadas/erradas en cada SCORM.
-- consultar_repaso: qué pantallas de los SCORMs repasar según sus errores ("¿qué repaso?", "¿en qué me equivoqué?", preparar un nuevo intento).
+- buscar_material: en qué pantalla está un TEMA que el estudiante nombra, o información general del curso (duración, organización, evaluación).
+- consultar_repaso: qué repasar según SUS ERRORES, cuando no nombra ningún tema ("¿qué repaso?", "¿en qué me equivoqué?", preparar un nuevo intento).
 - consultar_compromisos: compromisos acordados antes (para seguimiento o reflexión).
 - consultar_historial_conversaciones: algo hablado en una sesión anterior.
 
@@ -100,16 +109,36 @@ explícitamente el valor concreto; si solo lo está pensando, no las uses):
 - actualizar_compromiso: cuando cuenta cómo le fue con un compromiso (consulta antes su id si no lo tienes).
 - guardar_meta_semanal: cuando acepta una nueva meta de minutos por semana.
 
+Regla para elegir: si el mensaje nombra un tema de matemática, usa buscar_material con sobre="tema", aunque diga
+"repasar" o "no entiendo" ("no entiendo los logaritmos, ¿dónde los repaso?"). consultar_repaso no sabe buscar temas.
+
 El estudiante y el curso se completan automáticamente. Si el mensaje no requiere datos, no uses herramientas."""
     respuesta = llm_with_tools.invoke([SystemMessage(content=prompt)] + state.get("messages", []))
     # Se guarda aparte: corre en paralelo con la entrada y solo se usa si el mensaje es válido
     return {"plan_orquestador": respuesta if getattr(respuesta, "tool_calls", None) else None}
 
 
+def _rechazo(state: Dict[str, Any]) -> str:
+    """Rechazo pedagógico. Si el tema está en el curso agrega dónde, con una plantilla fija: el modelo
+    no interviene, así que no puede deslizar una explicación."""
+    llamadas = getattr(state.get("plan_orquestador"), "tool_calls", None) or []
+    consulta = next((c["args"].get("consulta") for c in llamadas if c["name"] == "buscar_material"), None)
+    try:
+        encontrados = busqueda.buscar(state["moodle_courseid"], consulta or state.get("user_message", ""))
+    except Exception:
+        logger.exception("No se pudo buscar el tema del mensaje rechazado")
+        encontrados = []
+    if not encontrados:
+        return MENSAJE_RECHAZO
+    r = encontrados[0]
+    return MENSAJE_RECHAZO_CON_TEMA.format(scorm=r["scorm"] or r["paquete"], pantalla=r["orden"] + 1,
+                                           total=r["total"], titulo=r["titulo"])
+
+
 def unir_node(state: Dict[str, Any]) -> Dict[str, Any]:
     """Junta las ramas paralelas: rechaza, ejecuta herramientas o pasa directo al generador."""
     if state.get("es_valido") is False:
-        return {"messages": [AIMessage(content=MENSAJE_RECHAZO, name="gatekeeper_rejected")]}
+        return {"messages": [AIMessage(content=_rechazo(state), name="gatekeeper_rejected")]}
     plan = state.get("plan_orquestador")
     return {"messages": [plan]} if plan is not None else {}
 
@@ -125,7 +154,7 @@ PERSONALIDAD = {
 
 CONOCIMIENTO = """CONOCIMIENTO SOBRE TI Y EL PANEL (úsalos si el estudiante pregunta cómo funcionas, cuál es tu propósito o qué muestra su panel):
 - Tu propósito: Ayudar al estudiante a entender su propio avance, organizar su tiempo de estudio y reflexionar sobre sus resultados (fases de Planeación, Ejecución y Autorreflexión), sin resolver tareas ni explicar materia directa del curso.
-- Qué puedes hacer: Responder dudas sobre sus datos reales de Moodle, explicar qué significa cada sección del panel, indicarle qué pantallas de los SCORMs repasar según sus errores, ayudarle a fijar metas semanales y compromisos de estudio (y hacerles seguimiento en otras conversaciones), y guiarlo poco a poco a tomar mejores decisiones de estudio.
+- Qué puedes hacer: Responder dudas sobre sus datos reales de Moodle, explicar qué significa cada sección del panel, indicarle qué pantallas de los SCORMs repasar según sus errores o en qué pantalla está un tema, ayudarle a fijar metas semanales y compromisos de estudio (y hacerles seguimiento en otras conversaciones), y guiarlo poco a poco a tomar mejores decisiones de estudio.
 - Secciones del Panel de Autorregulación que ve el estudiante:
   * Indicadores (KPIs): Racha semanal (semanas consecutivas con al menos una actividad), Esta semana (minutos vs. meta semanal), Avance del curso y Tu curso (comparación con el promedio anónimo de compañeros).
   * Constancia: calendario de actividad por día del mes anterior, el actual y el siguiente (más intenso = más minutos de estudio).
@@ -136,7 +165,7 @@ CONOCIMIENTO = """CONOCIMIENTO SOBRE TI Y EL PANEL (úsalos si el estudiante pre
 
 REGLAS = """REGLAS DEL TUTOR:
 1. Nunca resuelvas ejercicios, tareas, exámenes, código ni expliques contenido teórico de la materia; enfócate en el proceso de estudio, el uso del panel y la autorregulación.
-   Orientar SÍ te corresponde: si los datos traen pantallas para repasar, di el SCORM, el número de pantalla y el tema en una frase, sin lista (una o dos pantallas en total, empezando por la teoría del SCORM más reciente) e invita a volver a intentarlo. Si hay más, dilo sin enumerarlas. Si pregunta en qué se equivocó, nombra primero el SCORM y el número de cada pregunta incorrecta. No expliques lo que dice la pantalla ni insinúes la alternativa correcta.
+   Orientar SÍ te corresponde: si los datos traen pantallas para repasar, di el SCORM, el número de pantalla y el tema en una frase, sin lista (una o dos pantallas en total, empezando por la teoría del SCORM más reciente) e invita a volver a intentarlo. Si hay más, dilo sin enumerarlas. Si pregunta en qué se equivocó, nombra primero el SCORM y el número de cada pregunta incorrecta. No expliques lo que dice la pantalla ni insinúes la alternativa correcta. Nombra solo SCORMs y pantallas que aparezcan en los datos; si el tema no se encontró, dilo.
 2. Mantén un diálogo natural, cercano y breve: 2 a 4 oraciones cortas (máximo ~80 palabras). Evita listas largas o muros de texto.
 3. Un solo punto por turno: responde primero lo que preguntó, con 1 o 2 datos concretos si consultaste herramientas, sin volcar todo el panel ni repetir lo ya dicho.
 4. Usa solo cifras que aparezcan en los resultados de las herramientas; si no tienes el dato, dilo o pregunta.

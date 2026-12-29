@@ -75,6 +75,12 @@ class Settings:
     openrouter_model_rapido: Optional[str] = field(
         default_factory=lambda: _env("OPENROUTER_MODEL_RAPIDO") or _env("OPENROUTER_MODEL"))
 
+    # Búsqueda en el material (RAG). Sin QDRANT_URL se busca por palabras en MySQL.
+    embeddings_model: str = field(
+        default_factory=lambda: _env("EMBEDDINGS_MODEL", "qwen/qwen3-embedding-8b"))
+    qdrant_url: Optional[str] = field(default_factory=lambda: _env("QDRANT_URL"))
+    qdrant_api_key: Optional[str] = field(default_factory=lambda: _env("QDRANT_API_KEY"))
+
     # Tutor
     chat_max_por_hora: int = field(default_factory=lambda: _env_int("CHAT_MAX_POR_HORA", 30))
     chat_turnos_contexto: int = field(default_factory=lambda: _env_int("CHAT_TURNOS_CONTEXTO", 6))

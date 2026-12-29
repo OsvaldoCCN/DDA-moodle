@@ -57,11 +57,13 @@ pip install -r requirements.txt
 cp .env.example .env      # completa los valores (ver tabla abajo)
 
 # 3. Túnel a la base de datos del VPS (deja esta terminal abierta)
-ssh -N -L 3307:127.0.0.1:3306 <usuario>@<ip-del-vps>
+ssh -N -L 3307:127.0.0.1:3306 -L 6333:127.0.0.1:6333 <usuario>@<ip-del-vps>
 
 # 4. Esquema / migraciones (solo la primera vez; instalación nueva: sql/esquema.sql)
 mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_auth.sql
 mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_tutor.sql
+mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_material.sql
+mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_textos.sql
 
 # 5. Servidor (API + frontend) en http://127.0.0.1:8000
 uvicorn api.main:app --reload --port 8000
@@ -78,6 +80,10 @@ antes de la `@` como contraseña inicial.
 | Registrar un curso y sus estudiantes desde Moodle | `python -m sync.sinc_manual --curso 5` |
 | Sincronización periódica (cron) | `python -m sync.sincronizador` |
 | Probar el tutor en consola | `python -m agent.cli --estudiante 3 --curso 5` |
+| Descargar el material de un curso desde Moodle | `python -m material.actualizar --curso 7` |
+| Vectorizar el material para la búsqueda del tutor | `python -m material.vectorizar --curso 7` |
+| Comparar modelos de búsqueda (usa OpenRouter) | `python -m scripts.evaluar_busqueda` |
+| Evaluar qué herramienta elige el tutor (usa el LLM) | `python -m scripts.evaluar_herramientas` |
 | Evaluar el filtro de entrada del tutor (usa el LLM) | `python -m scripts.evaluar_entrada` |
 | Crear / borrar estudiantes de prueba | `python -m scripts.datos_prueba --curso 5 [--borrar]` |
 | Pruebas unitarias | `python -m pytest tests` |
@@ -95,6 +101,8 @@ Todas se leen en `backend/core/config.py`. Plantilla completa: [`backend/.env.ex
 | `CURSOS_ACTIVOS` | Cursos que sincroniza el cron (coma) | `5` |
 | `OPENROUTER_API_KEY`, `OPENROUTER_URL`, `OPENROUTER_MODEL` | LLM del tutor | — |
 | `OPENROUTER_MODEL_RAPIDO` | Modelo para filtrar y clasificar mensajes | `OPENROUTER_MODEL` |
+| `EMBEDDINGS_MODEL` | Modelo que vectoriza el material del curso | `qwen/qwen3-embedding-8b` |
+| `QDRANT_URL`, `QDRANT_API_KEY` | Base vectorial; sin URL, el tutor busca por palabras | — |
 | `CHAT_MAX_POR_HORA` | Mensajes al tutor por estudiante por hora | `30` |
 | `CHAT_TURNOS_CONTEXTO` | Turnos de la sesión que recuerda el tutor | `6` |
 | `AUTH_SECRET` | Secreto para firmar tokens (**obligatorio en el VPS**) | temporal |

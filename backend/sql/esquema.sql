@@ -164,7 +164,7 @@ CREATE TABLE IF NOT EXISTS material_paquetes (
     moodle_courseid INT NOT NULL,
     moodle_scormid INT NOT NULL,
     sha1 CHAR(40) NOT NULL,
-    formato ENUM('leccion', 'examen') NOT NULL,
+    formato ENUM('leccion', 'examen', 'textos') NOT NULL COMMENT 'textos: páginas del curso, con moodle_scormid = 0',
     titulo VARCHAR(255) NOT NULL,
     actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uq_material_paquete (moodle_courseid, moodle_scormid)
@@ -177,7 +177,8 @@ CREATE TABLE IF NOT EXISTS material_fragmentos (
     paquete_id INT NOT NULL,
     clave VARCHAR(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
     orden INT NOT NULL,
-    tipo ENUM('introduccion', 'teoria', 'ejemplo', 'pregunta', 'cierre', 'enunciado', 'apartado') NOT NULL,
+    tipo ENUM('introduccion', 'teoria', 'ejemplo', 'pregunta', 'cierre', 'enunciado', 'apartado',
+              'informacion') NOT NULL,
     grupo_id VARCHAR(150) NOT NULL DEFAULT '',
     grupo_titulo VARCHAR(255) NOT NULL DEFAULT '',
     titulo VARCHAR(500) NOT NULL,
