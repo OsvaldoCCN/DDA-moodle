@@ -27,3 +27,6 @@ Thumbs.db
 
 # Documentación interna (solo local)
 docs/
+
+# Respaldos de la base en el servidor
+despliegue/respaldos/

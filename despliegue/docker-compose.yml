@@ -1,0 +1,121 @@
+# Sistema completo para el servidor. Guía: despliegue/README.md
+#   cd despliegue && docker compose up -d --build
+# Tiene su propia base de datos: no toca la de desarrollo (docker-compose.yml de la raíz).
+name: dda-tutor
+
+x-app: &app
+  build: ..
+  image: dda-tutor
+  restart: unless-stopped
+  init: true
+  env_file: .env
+  environment: &entorno
+    DB_HOST: db
+    DB_PORT: "3306"
+    DB_NAME: srl_tesis_db
+    DB_USER: tutor
+    DB_PASSWORD: ${DB_PASSWORD:?Falta DB_PASSWORD en despliegue/.env}
+    QDRANT_URL: http://qdrant:6333
+  depends_on: &servicios
+    db:
+      condition: service_healthy
+    qdrant:
+      condition: service_started
+
+services:
+  # Página web y HTTPS: es lo único que se publica hacia afuera
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      SITIO: ${SITIO:-:80}
+    ports:
+      - "${PUERTO_HTTP:-80}:80"
+      - "${PUERTO_HTTPS:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificados:/data
+    depends_on:
+      app:
+        condition: service_healthy
+
+  app:
+    <<: *app
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  # Cada MINUTOS_SYNC trae a quienes entraron al curso; de noche revisa a todos y el material
+  sync:
+    <<: *app
+    command: ["python", "-m", "sync.servicio"]
+    volumes:
+      - scorms:/app/backend/scorm_descargas
+
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment: &mysql
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: srl_tesis_db
+      MYSQL_USER: tutor
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - datos:/var/lib/mysql
+      # Solo se ejecuta la primera vez, con la base vacía
+      - ../backend/sql/esquema.sql:/docker-entrypoint-initdb.d/esquema.sql:ro
+    healthcheck:
+      # Por TCP: durante la carga inicial MySQL solo atiende por socket
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -u\"$$MYSQL_USER\" -p\"$$MYSQL_PASSWORD\" \"$$MYSQL_DATABASE\" -e 'SELECT 1 FROM eventos_uso LIMIT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  qdrant:
+    image: qdrant/qdrant:v1.21.0
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?Falta QDRANT_API_KEY en despliegue/.env}
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - vectores:/qdrant/storage
+    mem_limit: 512m
+
+  # Un respaldo al día en despliegue/respaldos; borra los de más de 60 días
+  respaldo:
+    image: mysql:8.4
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: America/Santiago
+      MYSQL_PWD: ${DB_PASSWORD}
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        umask 077
+        while true; do
+          f="/respaldos/dda_$$(date +%Y%m%d_%H%M).sql"
+          if mysqldump -h db -u tutor --single-transaction --no-tablespaces srl_tesis_db > "$$f.parcial"; then
+            mv "$$f.parcial" "$$f"; echo "Respaldo listo: $$f"
+            find /respaldos -name 'dda_*.sql' -mtime +60 -delete
+          else
+            rm -f "$$f.parcial"; echo "FALLO EL RESPALDO"
+          fi
+          sleep 24h
+        done
+    volumes:
+      - ./respaldos:/respaldos
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  datos:
+  vectores:
+  scorms:
+  certificados:

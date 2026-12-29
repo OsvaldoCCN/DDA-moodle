@@ -29,7 +29,7 @@ Navegador ── frontend/ (HTML+JS) ──HTTP──► api/ (FastAPI) ◄─�
 | `backend/services/` | Lógica de negocio: panel (`lad.py`), constancia/rachas/cohorte (`progreso.py`), autenticación (`auth.py`) |
 | `backend/api/` | API HTTP FastAPI (`main.py`) y dependencias de autenticación (`deps.py`); también sirve el frontend |
 | `backend/agent/` | Tutor socrático: grafo LangGraph, nodos, herramientas de consulta y cliente de consola |
-| `backend/sync/` | Sincronización con Moodle (`sinc_manual` para el registro inicial, `sincronizador` para el cron) |
+| `backend/sync/` | Sincronización con Moodle (`sinc_manual` para el registro inicial, `sincronizador` y `servicio` para la periódica) |
 | `backend/sql/` | Esquema y migraciones MySQL |
 | `backend/scripts/` | Utilidades exploratorias (inspección de Moodle, descarga de paquetes SCORM) |
 | `backend/tests/` | Pruebas unitarias (pytest) |
@@ -65,6 +65,7 @@ mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_tutor.sq
 mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_material.sql
 mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_textos.sql
 mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_trazas.sql
+mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_sincronizacion.sql
 
 # 5. Servidor (API + frontend) en http://127.0.0.1:8000
 uvicorn api.main:app --reload --port 8000
@@ -79,7 +80,8 @@ antes de la `@` como contraseña inicial.
 | Acción | Comando |
 |---|---|
 | Registrar un curso y sus estudiantes desde Moodle | `python -m sync.sinc_manual --curso 5` |
-| Sincronización periódica (cron) | `python -m sync.sincronizador` |
+| Traer a quienes tienen actividad nueva (`--completo`: a todos) | `python -m sync.sincronizador` |
+| Sincronización continua, para el servidor | `python -m sync.servicio` |
 | Probar el tutor en consola | `python -m agent.cli --estudiante 3 --curso 5` |
 | Descargar el material de un curso desde Moodle | `python -m material.actualizar --curso 7` |
 | Vectorizar el material para la búsqueda del tutor | `python -m material.vectorizar --curso 7` |
@@ -89,6 +91,10 @@ antes de la `@` como contraseña inicial.
 | Ver qué responde el tutor en cada camino (usa el LLM, datos simulados) | `python -m scripts.evaluar_caminos` |
 | Crear / borrar estudiantes de prueba | `python -m scripts.datos_prueba --curso 5 [--cantidad 1] [--borrar]` |
 | Pruebas unitarias | `python -m pytest tests` |
+
+## Despliegue
+
+Todo el sistema se levanta con Docker desde [`despliegue/`](despliegue/README.md).
 
 ## Variables de entorno
 
