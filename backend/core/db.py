@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import threading
 from contextlib import contextmanager
+from datetime import datetime
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 import mysql.connector
@@ -39,6 +40,12 @@ class DatabaseError(RuntimeError):
     """Error de acceso a datos sin detalles internos (seguro de mostrar a capas superiores)."""
 
 
+def _desfase_horario() -> str:
+    """Desfase local en el formato de MySQL ('-03:00'), para que CURRENT_TIMESTAMP coincida con Python."""
+    z = datetime.now().astimezone().strftime("%z")
+    return f"{z[:3]}:{z[3:5]}"
+
+
 def _conn_kwargs() -> Dict[str, Any]:
     return dict(
         host=settings.db_host,
@@ -49,6 +56,7 @@ def _conn_kwargs() -> Dict[str, Any]:
         charset="utf8mb4",
         collation="utf8mb4_unicode_ci",
         use_unicode=True,
+        time_zone=_desfase_horario(),
         connection_timeout=10,
     )
 
@@ -134,6 +142,17 @@ def execute(sql: str, params: Sequence[Any] = ()) -> int:
             cur.execute(sql, tuple(params))
             con.commit()
             return cur.rowcount
+        finally:
+            cur.close()
+
+
+def execute_many(sql: str, filas: Sequence[Sequence[Any]]) -> None:
+    """Ejecuta la misma sentencia con varias filas en una sola transacción."""
+    with conexion() as con:
+        cur = con.cursor()
+        try:
+            cur.executemany(sql, [tuple(f) for f in filas])
+            con.commit()
         finally:
             cur.close()
 

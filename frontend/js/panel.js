@@ -103,7 +103,7 @@
     var r = prog.rachas, s = prog.semana, nota;
     if (!s.actual.intentos && !r.actual) nota = "Un buen comienzo: define tu meta semanal y abre el primer módulo pendiente.";
     else if (s.avance_meta_pct >= 100) nota = "Cumpliste tu meta semanal. Revisa qué te funcionó para repetirlo la próxima semana.";
-    else if (r.en_riesgo) nota = "Aún no registras actividad esta semana. Una sesión corta basta para mantener tu racha.";
+    else if (r.en_riesgo) nota = "Una sesión corta hoy basta para mantener tu racha.";
     else nota = "Revisa tus secciones pendientes y conversa con el tutor para planificar los próximos días.";
     $("heroNote").textContent = nota;
   }
@@ -219,7 +219,7 @@
         plugins: {
           legend: { display: maxInt <= 8, position: "bottom", labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true } },
           tooltip: Object.assign(tooltip(), { callbacks: {
-            title: function (c) { var g = items[c[0].dataIndex]; return g.nombre + " (" + (g.tipo === "quiz" ? "cuestionario" : "SCORM") + ")"; },
+            title: function (c) { var g = items[c[0].dataIndex]; return [g.nombre + " (" + (g.tipo === "quiz" ? "cuestionario" : "SCORM") + ")", g.seccion]; },
             label: function (c) {
               var g = items[c.dataIndex], k = resumen ? c.datasetIndex + 1 : g.mostrar[0], i = g.att[k];
               return i ? " Intento " + k + ": " + i.pct + "% (" + i.raw + ")" : "";
@@ -264,7 +264,7 @@
         plugins: {
           legend: { display: false },
           tooltip: Object.assign(tooltip(), { callbacks: {
-            title: function (c) { return items[c[0].dataIndex].nombre; },
+            title: function (c) { var g = items[c[0].dataIndex]; return [g.nombre, g.seccion]; },
             label: function (c) {
               var g = items[c.dataIndex], n = Object.keys(g.att).length;
               return " " + fmtTiempo(g.seg) + " en " + n + " " + (n === 1 ? "intento" : "intentos");
@@ -287,6 +287,7 @@
    ["tiempo-tipo", "tiempo", "tipo"], ["tiempo-seccion", "tiempo", "seccion"], ["tiempo-orden", "tiempo", "orden"]].forEach(function (c) {
     $(c[0]).addEventListener("change", function () {
       filtros[c[1]][c[2]] = this.value;
+      USO.registrar("filtro", { grafico: c[1] === "evo" ? "rendimiento" : "tiempo", campo: c[2], valor: this.value });
       if (c[1] === "evo") renderEvolucion(); else renderTiempo();
     });
   });
@@ -297,7 +298,7 @@
     data.intentos_scorm.forEach(function (a) { if (ids.indexOf(a.scorm_id) < 0) ids.push(a.scorm_id); });
     var thead = $("matrix-head"), tbody = $("matrix-body"), sel = $("scorm-select");
     if (!ids.length) {
-      sel.hidden = true; thead.innerHTML = "";
+      sel.hidden = true; thead.innerHTML = ""; $("scorm-unidad").textContent = "";
       tbody.innerHTML = '<tr><td class="empty">Aún no hay intentos en SCORMs.</td></tr>';
       return;
     }
@@ -307,10 +308,19 @@
       var conError = ids.filter(function (id) { return ultimos.some(function (a) { var m = metrics(a.results); return a.scorm_id === id && m.ok < m.total; }); });
       scormSel = conError[0] != null ? conError[0] : ids[0];
     }
-    sel.innerHTML = ids.map(function (id) {
-      var nombre = data.intentos_scorm.filter(function (a) { return a.scorm_id === id; })[0].nombre;
-      return '<option value="' + id + '"' + (id === scormSel ? " selected" : "") + ">" + esc(nombre) + "</option>";
+    // Guías agrupadas por unidad, en el orden del curso
+    var grupos = {};
+    ids.forEach(function (id) {
+      var a = data.intentos_scorm.filter(function (x) { return x.scorm_id === id; })[0];
+      var g = grupos[a.seccion] = grupos[a.seccion] || { nombre: a.seccion || "General", num: a.seccion_numero || 0, guias: [] };
+      g.guias.push({ id: id, nombre: a.nombre });
+    });
+    sel.innerHTML = Object.keys(grupos).map(function (k) { return grupos[k]; }).sort(function (a, b) { return a.num - b.num; }).map(function (g) {
+      return '<optgroup label="' + esc(g.nombre) + '">' + g.guias.map(function (x) {
+        return '<option value="' + x.id + '"' + (x.id === scormSel ? " selected" : "") + ">" + esc(x.nombre) + "</option>";
+      }).join("") + "</optgroup>";
     }).join("");
+    $("scorm-unidad").textContent = data.intentos_scorm.filter(function (a) { return a.scorm_id === scormSel; })[0].seccion || "General";
 
     var parsed = data.intentos_scorm.filter(function (a) { return a.scorm_id === scormSel; }).sort(function (a, b) { return a.intento - b.intento; });
     var qids = [];
@@ -373,6 +383,7 @@
       var col = btn.parentElement.dataset.col;
       if (orden.col === col) orden.dir = orden.dir === "asc" ? "desc" : "asc";
       else orden = { col: col, dir: col === "fecha" || col === "tiempo" ? "desc" : "asc" };
+      USO.registrar("bitacora_ordenada", { columna: orden.col, direccion: orden.dir });
       renderLog();
     });
   });
@@ -384,6 +395,7 @@
     $("goalGrade").value = Math.round(r.meta_nota_porcentaje);
     $("goalErr").textContent = "";
     $("goalDialog").showModal();
+    USO.registrar("meta_abierta");
   }
   async function guardarMeta(e) {
     e.preventDefault();
@@ -448,6 +460,7 @@
   }
   async function startChat() {
     var sesion = chatSessionId = "s_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+    USO.registrar("chat_iniciado", { sesion: sesion });
     $("msgs").innerHTML = "";
     var typing = add("bot", '<span class="dots" aria-label="El tutor está escribiendo"><i></i><i></i><i></i></span>');
     try {
@@ -490,15 +503,21 @@
   $("composer").addEventListener("submit", function (e) { e.preventDefault(); send($("msg").value); });
   $("msg").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 140) + "px"; });
   $("msg").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(this.value); } });
-  $("chips").addEventListener("click", function (e) { if (e.target.classList.contains("chip")) send(e.target.textContent); });
-  $("scorm-select").addEventListener("change", function (e) { scormSel = Number(e.target.value); renderMatrix(); });
-  $("logout").addEventListener("click", function () { SESSION.clear(); location.href = "login.html"; });
+  $("chips").addEventListener("click", function (e) {
+    if (!e.target.classList.contains("chip")) return;
+    USO.registrar("sugerencia_usada", { texto: e.target.textContent });
+    send(e.target.textContent);
+  });
+  $("scorm-select").addEventListener("change", function (e) {
+    scormSel = Number(e.target.value); USO.registrar("guia_elegida", { scorm_id: scormSel }); renderMatrix();
+  });
+  $("logout").addEventListener("click", function () { USO.cerrar(); SESSION.clear(); location.href = "login.html"; });
   $("editGoal").addEventListener("click", abrirMeta);
   $("goalForm").addEventListener("submit", guardarMeta);
   $("goalCancel").addEventListener("click", function () { $("goalDialog").close(); });
   $("courseSelect").addEventListener("change", function (e) {
     courseId = Number(e.target.value); SESSION.setCourse(courseId); scormSel = null;
-    startChat(); cargarCurso().catch(function (er) { manejarAuth(er); });
+    USO.abrir(courseId); startChat(); cargarCurso().catch(function (er) { manejarAuth(er); });
   });
 
   (async function init() {
@@ -517,7 +536,10 @@
           return '<option value="' + c.course_id + '"' + (c.course_id === courseId ? " selected" : "") + ">" + esc(c.nombre_corto || c.nombre_completo || "Curso " + c.course_id) + "</option>";
         }).join("");
       }
+      USO.abrir(courseId);
       await cargarCurso();
+      USO.observar({ racha: "kpiStreak", semana: "weekMin", avance: "progressPct", comparacion: "kpiSocial", constancia: "heatmap",
+        secciones: "skills", preguntas: "matrix-body", tiempo: "chart-tiempo", rendimiento: "chart-evolucion", bitacora: "log-body" });
       startChat();
     } catch (er) {
       if (manejarAuth(er)) return;

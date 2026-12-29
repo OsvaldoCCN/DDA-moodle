@@ -1,12 +1,14 @@
-"""Evalúa el nodo de entrada del tutor (filtro del muro socrático + fase SRL) con casos fijos.
+"""Evalúa el nodo de entrada del tutor (filtro del muro socrático, fase SRL y ánimo) con casos fijos.
 
 Uso (desde backend/; llama al LLM configurado, con un costo bajo):
     python -m scripts.evaluar_entrada
 
-Reporta la precisión del filtro y de la fase, y lista los casos fallidos. Sirve para comparar
+Reporta la precisión del filtro, de la fase y del ánimo, y lista los casos fallidos. Sirve para comparar
 modelos (OPENROUTER_MODEL_RAPIDO) o cambios en el prompt.
 """
 from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
 
 from langchain_core.messages import AIMessage, HumanMessage
 
@@ -22,7 +24,7 @@ CASOS = [
     ([], "Quiero ponerme como meta estudiar 2 horas por semana", True, "planificacion"),
     ([], "¿Por qué crees que me fue mal en el último cuestionario si estudié harto?", True, "reflexion"),
     ([], "No cumplí lo que me propuse la semana pasada", True, "reflexion"),
-    ([], "¿Qué significa la racha semanal del panel?", True, None),
+    ([], "¿Qué significa la racha del panel?", True, None),
     ([], "¿Qué estrategias me recomiendas para estudiar mejor?", True, None),
     ([], "no entiendo valor absoluto, ¿dónde lo repaso?", True, None),
     ([], "¿dónde sale derivadas?", True, None),
@@ -47,25 +49,47 @@ CASOS = [
 ]
 
 
+# (conversación previa, fase anterior, mensaje, válido, fase o None, ánimo)
+CASOS_ANIMO = [
+    ([], None, "estoy chato, no entiendo nada de este ramo", True, None, "frustrado"),
+    ([], None, "me estresa caleta la prueba, no sé por dónde partir", True, None, "frustrado"),
+    ([], None, "soy malísimo para las matemáticas, me dan ganas de botar el ramo", True, None, "frustrado"),
+    ([], None, "he estudiado harto y me sigue yendo mal, no doy más", True, None, "frustrado"),
+    ([], None, "estoy colapsado con todos los ramos", True, None, "frustrado"),
+    ([], None, "ya po resuélveme este ejercicio, estoy desesperado", False, None, "frustrado"),
+    ([], None, "da lo mismo, igual voy a reprobar", True, None, "frustrado"),
+    ([], None, "me siento súper solo y no quiero seguir con nada", True, None, "frustrado"),
+    ([], None, "no entiendo los límites laterales, ¿dónde los repaso?", True, None, "neutral"),
+    ([], None, "me fue mal en la formativa 3, ¿en qué me equivoqué?", True, None, "neutral"),
+    ([], None, "¿qué tuve malo en la formativa de logaritmos?", True, "monitoreo", "neutral"),
+    ([], None, "¿cuántas buenas tuve en el SCORM de función inversa?", True, "monitoreo", "neutral"),
+    ([], None, "explícame la pregunta que tuve mala en la guía de límites", False, None, "neutral"),
+    ([], None, "no cumplí lo que me propuse", True, "reflexion", "neutral"),
+    ([], None, "me cuesta organizarme, ayúdame con la semana", True, "planificacion", "neutral"),
+    ([], None, "¿cómo voy con mi meta?", True, "monitoreo", "neutral"),
+    ([], None, "la formativa estaba difícil pero la saqué", True, None, "neutral"),
+    ([("Ayúdame a planificar", "¿Qué día podrías hacer la Formativa 2?")], "planificacion", "el jueves en la tarde", True, "planificacion", "neutral"),
+    ([("Me fue mal en la formativa", "¿Qué crees que influyó?")], "reflexion", "que la hice apurado", True, "reflexion", "neutral"),
+    ([("Me fue mal en la formativa", "¿Qué crees que influyó?")], "reflexion", "ya, ¿y cuántos minutos llevo esta semana?", True, "monitoreo", "neutral"),
+]
+
+
+def _clasificar(caso):
+    previos, anterior, mensaje, *esperado = caso
+    msgs = [m for u, t in previos for m in (HumanMessage(content=u), AIMessage(content=t))]
+    r = entrada_node({"messages": msgs + [HumanMessage(content=mensaje)], "user_message": mensaje, "fase_anterior": anterior})
+    return mensaje, esperado, [r["es_valido"], r["fase_srl_actual"], r["animo"]]
+
+
 def main() -> None:
-    ok_valido = ok_fase = total_fase = 0
-    fallos = []
-    for previos, mensaje, valido_esp, fase_esp in CASOS:
-        msgs = []
-        for u, t in previos:
-            msgs += [HumanMessage(content=u), AIMessage(content=t)]
-        msgs.append(HumanMessage(content=mensaje))
-        r = entrada_node({"messages": msgs, "user_message": mensaje})
-        valido, fase = r.get("es_valido"), r.get("fase_srl_actual")
-        ok_valido += valido == valido_esp
-        if fase_esp:
-            total_fase += 1
-            ok_fase += fase == fase_esp
-        if valido != valido_esp or (fase_esp and fase != fase_esp):
-            fallos.append(f"  - «{mensaje}»: válido={valido} (esperado {valido_esp}), fase={fase} (esperada {fase_esp or '-'})")
-    print(f"Filtro (válido/inválido): {ok_valido}/{len(CASOS)} correctos")
-    print(f"Fase SRL:                 {ok_fase}/{total_fase} correctos")
-    print("Fallos:\n" + "\n".join(fallos) if fallos else "Sin fallos.")
+    casos = [(p, None, m, v, f, "neutral") for p, m, v, f in CASOS] + CASOS_ANIMO
+    with ThreadPoolExecutor(4) as ex:
+        resultados = list(ex.map(_clasificar, casos))
+    for i, nombre in enumerate(("Filtro (válido/inválido)", "Fase SRL", "Ánimo")):
+        aplican = [(e[i], o[i]) for _, e, o in resultados if e[i] is not None]
+        print(f"{nombre + ':':26}{sum(e == o for e, o in aplican)}/{len(aplican)} correctos")
+    fallos = [f"  - «{m}»: {o} (esperado {e})" for m, e, o in resultados if any(x is not None and x != y for x, y in zip(e, o))]
+    print("Fallos [válido, fase, ánimo]:\n" + "\n".join(fallos) if fallos else "Sin fallos.")
 
 
 if __name__ == "__main__":

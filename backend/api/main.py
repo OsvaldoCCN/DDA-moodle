@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,6 +26,7 @@ from services import auth as auth_service
 from services import lad as lad_service
 from services import progreso as progreso_service
 from services import tutor as tutor_service
+from services import uso as uso_service
 from services.auth import LimitadorIntentos
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -75,8 +76,22 @@ class ValoracionIn(BaseModel):
     valor: int = Field(..., description="1 = útil, -1 = no útil")
 
 
+class EventoIn(BaseModel):
+    tipo: str = Field(..., max_length=40)
+    detalle: Optional[Dict[str, Any]] = None
+    hace_ms: int = Field(0, ge=0)
+
+
+class EventosIn(BaseModel):
+    course_id: int = Field(..., ge=1)
+    visita_id: str = Field(..., min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    eventos: List[EventoIn] = Field(..., max_length=uso_service.MAX_EVENTOS)
+
+
 # Límite de mensajes al tutor por estudiante (controla el costo del LLM)
 limitador_chat = LimitadorIntentos(maximo=settings.chat_max_por_hora, ventana_s=3600)
+# El panel envía a lo más un lote de eventos cada 15 s; con varias pestañas sobra margen
+limitador_eventos = LimitadorIntentos(maximo=1000, ventana_s=3600)
 
 
 # --------------------------------------------------------------------------- auth
@@ -92,6 +107,7 @@ def login(datos: LoginIn, request: Request):
         r = auth_service.iniciar_sesion(datos.email, datos.password, origen)
     except auth_service.AuthError as e:
         raise HTTPException(e.status, e.mensaje)
+    uso_service.registrar(r.estudiante_id, "ingreso", detalle={"debe_cambiar_clave": r.debe_cambiar_clave})
     return {"token": r.token, "debe_cambiar_clave": r.debe_cambiar_clave}
 
 
@@ -130,6 +146,7 @@ def progreso(course_id: int = Depends(curso_autorizado), sesion: Sesion = Depend
 @app.put("/api/metas")
 def guardar_metas(datos: MetasIn, sesion: Sesion = Depends(sesion_completa)):
     verificar_matricula(sesion.estudiante_id, datos.course_id)
+    antes = lad_service.metas(sesion.estudiante_id, datos.course_id)
     execute(
         """INSERT INTO resumen_lad_estudiante
            (estudiante_id, moodle_courseid, meta_nota_porcentaje, meta_minutos_semanales)
@@ -139,6 +156,8 @@ def guardar_metas(datos: MetasIn, sesion: Sesion = Depends(sesion_completa)):
              meta_minutos_semanales = VALUES(meta_minutos_semanales)""",
         (sesion.estudiante_id, datos.course_id, datos.meta_nota_porcentaje, datos.meta_minutos_semanales),
     )
+    uso_service.registrar_cambio_meta(sesion.estudiante_id, datos.course_id, antes,
+                                      (datos.meta_nota_porcentaje, datos.meta_minutos_semanales), "panel")
     return {"meta_nota_porcentaje": datos.meta_nota_porcentaje, "meta_minutos_semanales": datos.meta_minutos_semanales}
 
 
@@ -151,6 +170,7 @@ def chat(datos: ChatIn, sesion: Sesion = Depends(sesion_completa)):
         raise HTTPException(400, "El mensaje está vacío.")
     clave = f"chat:{sesion.estudiante_id}"
     if limitador_chat.bloqueado(clave):
+        uso_service.registrar(sesion.estudiante_id, "chat_limite", datos.course_id, {"sesion": datos.session_id})
         raise HTTPException(429, "Enviaste muchos mensajes en la última hora. Tómate una pausa y vuelve más tarde.")
     limitador_chat.registrar_fallo(clave)
 
@@ -168,6 +188,8 @@ def chat(datos: ChatIn, sesion: Sesion = Depends(sesion_completa)):
         r = responder(sesion.estudiante_id, datos.course_id, mensaje, turnos)
     except Exception as e:
         logger.exception("Falló el agente")
+        uso_service.registrar(sesion.estudiante_id, "chat_error", datos.course_id,
+                              {"sesion": datos.session_id, "mensaje": mensaje, "error": type(e).__name__})
         raise HTTPException(502, "El tutor no pudo responder en este momento.") from e
 
     interaccion_id = None
@@ -176,7 +198,9 @@ def chat(datos: ChatIn, sesion: Sesion = Depends(sesion_completa)):
             sesion.estudiante_id, datos.course_id, datos.session_id, mensaje, r)
     except Exception:
         logger.exception("No se pudo guardar la interacción")
-    return {"respuesta": r["respuesta"], "fase": r["fase"], "juez": r["juez"],
+    # La etiqueta de fase se muestra solo si guió la respuesta (no en contención ni en un rechazo)
+    fase = r["fase"] if r["camino"] == r["fase"] else "indefinida"
+    return {"respuesta": r["respuesta"], "fase": fase, "juez": r["juez"],
             "interaccion_id": interaccion_id, "guardo_datos": bool(set(r["herramientas"]) & HERRAMIENTAS_ESCRITURA)}
 
 
@@ -192,8 +216,11 @@ def chat_saludo(course_id: int = Depends(curso_autorizado), sesion: Sesion = Dep
     except Exception:
         logger.exception("No se pudieron leer los compromisos")
         pendientes = []
-    return tutor_service.construir_saludo(
-        est.get("nombre"), prog, tutor_service.plazos(lad, datetime.now()), pendientes, date.today())
+    contexto = (prog, tutor_service.plazos(lad, datetime.now()), pendientes, date.today())
+    # En la traza queda sin el nombre del estudiante
+    uso_service.registrar(sesion.estudiante_id, "saludo_mostrado", course_id,
+                          tutor_service.construir_saludo(None, *contexto))
+    return tutor_service.construir_saludo(est.get("nombre"), *contexto)
 
 
 @app.post("/api/chat/valoracion")
@@ -219,6 +246,20 @@ def chat_historial(course_id: int = Depends(curso_autorizado), sesion: Sesion = 
         salida.append({"rol": "user", "texto": f["mensaje_usuario"], "fase": ""})
         salida.append({"rol": "bot", "texto": f["respuesta_agente"], "fase": f["contexto_srl_inyectado"] or ""})
     return salida
+
+
+# --------------------------------------------------------------------------- trazas de uso
+@app.post("/api/eventos")
+def eventos(datos: EventosIn, sesion: Sesion = Depends(sesion_completa)):
+    verificar_matricula(sesion.estudiante_id, datos.course_id)
+    clave = f"eventos:{sesion.estudiante_id}"
+    if limitador_eventos.bloqueado(clave):
+        raise HTTPException(429, "Demasiados eventos.")
+    limitador_eventos.registrar_fallo(clave)
+    if not uso_service.registrar_panel(sesion.estudiante_id, datos.course_id, datos.visita_id,
+                                       [e.model_dump() for e in datos.eventos]):
+        raise HTTPException(503, "No se pudieron guardar los eventos.")
+    return {"ok": True}
 
 
 # --------------------------------------------------------------------------- frontend estático

@@ -15,33 +15,41 @@ HOY = date(2026, 12, 16)  # miércoles
 LUNES = inicio_semana(HOY)
 
 
-def semanas(*atras):
-    return {LUNES - timedelta(weeks=k) for k in atras}
-
-
 def test_inicio_semana_es_lunes():
     assert LUNES == date(2026, 12, 14)
     assert inicio_semana(date(2026, 12, 20)) == LUNES  # domingo
 
 
-def test_racha_incluye_semana_actual():
-    r = calcular_rachas(semanas(0, 1, 2), HOY)
-    assert r["actual"] == 3 and r["semana_actual_activa"] and not r["en_riesgo"]
+def dias(*textos):
+    return {date.fromisoformat(f"2026-12-{t}") for t in textos}
 
 
-def test_racha_viva_pero_en_riesgo_si_semana_actual_vacia():
-    r = calcular_rachas(semanas(1, 2), HOY)
+def test_racha_incluye_hoy():
+    r = calcular_rachas(dias("14", "15", "16"), HOY)
+    assert r["actual"] == 3 and r["hoy_activo"] and not r["en_riesgo"]
+
+
+def test_racha_viva_pero_en_riesgo_si_hoy_no_hay_actividad():
+    r = calcular_rachas(dias("14", "15"), HOY)
     assert r["actual"] == 2 and r["en_riesgo"]
 
 
-def test_racha_rota():
-    r = calcular_rachas(semanas(2, 3, 4, 5), HOY)
+def test_un_dia_habil_sin_actividad_corta_la_racha():
+    r = calcular_rachas(dias("09", "10", "11", "14"), HOY)  # faltó el martes 15
     assert r["actual"] == 0 and r["maxima"] == 4 and not r["en_riesgo"]
 
 
+def test_fin_de_semana_no_corta_pero_suma():
+    assert calcular_rachas(dias("11", "14"), date(2026, 12, 14))["actual"] == 2       # viernes y lunes
+    assert calcular_rachas(dias("11", "12", "14"), date(2026, 12, 14))["actual"] == 3  # además el sábado
+    r = calcular_rachas(dias("11"), date(2026, 12, 13))  # domingo sin actividad
+    assert r["actual"] == 1 and r["dia_libre"] and not r["en_riesgo"]
+    assert calcular_rachas(dias("11"), date(2026, 12, 14))["en_riesgo"]  # el lunes sí cuenta
+
+
 def test_racha_vacia():
-    r = calcular_rachas(set(), HOY)
-    assert r == {"actual": 0, "maxima": 0, "semana_actual_activa": False, "en_riesgo": False, "semanas_activas_total": 0}
+    assert calcular_rachas(set(), HOY) == {"actual": 0, "maxima": 0, "hoy_activo": False, "dia_libre": False,
+                                           "en_riesgo": False, "dias_activos_total": 0}
 
 
 def test_niveles_intensidad():
@@ -71,9 +79,11 @@ def test_actividad_y_calendario():
 
 
 def test_resumen_semanal():
-    dias = {date(2026, 12, 15): {"intentos": 2, "minutos": 30.0}, date(2026, 12, 8): {"intentos": 1, "minutos": 10.0}}
+    dias = {date(2026, 12, 15): {"intentos": 2, "minutos": 30.0}, date(2026, 12, 8): {"intentos": 1, "minutos": 10.0},
+            date(2026, 12, 11): {"intentos": 1, "minutos": 50.0}}  # viernes: aún no se compara con él
     r = resumen_semanal(dias, HOY, meta_minutos=60)
-    assert r["actual"]["minutos"] == 30.0 and r["anterior"]["minutos"] == 10.0
+    assert r["actual"]["minutos"] == 30.0 and r["anterior"]["minutos"] == 60.0
+    assert r["anterior_a_la_fecha"]["minutos"] == 10.0
     assert r["variacion_minutos"] == 20.0 and r["avance_meta_pct"] == 50
     assert len(r["historial"]) == 8 and r["historial"][-1]["inicio"] == LUNES.isoformat()
 
@@ -102,7 +112,6 @@ def test_cohorte_solo_agregados():
     r = comparar_con_cohorte({"progreso": 48}, otros, minimo=5)
     assert r["disponible"] and r["n_estudiantes"] == 5
     assert r["promedio_companeros"] == 40.0
-    assert r["diferencia_relativa_pct"] == 20  # "vas un 20% más avanzado"
     assert r["diferencia_puntos"] == 8.0
     assert r["pct_companeros_activos_semana"] == 50
     # Nunca expone valores individuales

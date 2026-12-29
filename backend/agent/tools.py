@@ -40,7 +40,7 @@ def _lad(estudiante_id: int, moodle_courseid: int):
 @tool
 def consultar_lad_estudiante(estudiante_id: EstudianteId, moodle_courseid: CursoId) -> str:
     """Resumen general del panel: avance total, SCORMs y cuestionarios completados, promedio,
-    tiempo total y de los últimos 7 días, nivel de riesgo y avance por sección. Úsala para
+    meta de logro, tiempo total y de los últimos 7 días y avance por sección. Úsala para
     "¿cómo voy en el curso?" o una visión general. Para el detalle por actividad usa
     consultar_esfuerzo_scorm o consultar_rendimiento_cuestionarios."""
     try:
@@ -172,9 +172,17 @@ def _fmt_min(m: float) -> str:
     return f"{m // 60} h {m % 60} min" if m >= 60 else f"{m} min"
 
 
+def _comparar(ahora: float, antes: float) -> str:
+    """La diferencia ya resuelta: el modelo se equivoca al deducir si va mejor o peor."""
+    dif = round(ahora) - round(antes)
+    if not dif:
+        return "Va igual que la semana pasada."
+    return f"Va {'MEJOR' if dif > 0 else 'más abajo'}: {_fmt_min(abs(dif))} {'más' if dif > 0 else 'menos'} que la semana pasada."
+
+
 @tool
 def consultar_progreso(estudiante_id: EstudianteId, moodle_courseid: CursoId) -> str:
-    """Constancia y progreso que el estudiante ve en su panel: racha semanal, minutos de esta
+    """Constancia y progreso que el estudiante ve en su panel: racha diaria, minutos de esta
     semana frente a su meta, semana anterior, secciones del curso completadas y comparación
     anónima con el curso. Úsala para "¿cómo voy esta semana?", rachas, metas, constancia,
     secciones o cómo va respecto del curso."""
@@ -184,12 +192,14 @@ def consultar_progreso(estudiante_id: EstudianteId, moodle_courseid: CursoId) ->
         r, s, sec, c = p["rachas"], p["semana"], p["secciones"], p["cohorte"]
         lineas = [
             f"Hoy: {date.today().isoformat()}",
-            f"Racha semanal: {r['actual']} semanas seguidas (máxima {r['maxima']}). "
-            + ("Esta semana ya tiene actividad." if r["semana_actual_activa"]
-               else "Esta semana aún no tiene actividad" + (" (racha en riesgo)." if r["en_riesgo"] else ".")),
+            f"Racha: {r['actual']} días seguidos con actividad (máxima {r['maxima']}); sábado y domingo suman, pero no la cortan. "
+            + ("Hoy ya tiene actividad." if r["hoy_activo"]
+               else "Hoy aún no aparece actividad (Moodle se sincroniza cada cierto rato: puede haber estudiado recién)" + (" (si no estudia hoy, la pierde)." if r["en_riesgo"] else ".")),
             f"Esta semana: {_fmt_min(s['actual']['minutos'])} de una meta de {_fmt_min(s['meta_minutos'])} "
             f"({s['avance_meta_pct']} %), {s['actual']['dias_activos']} días activos, {s['actual']['intentos']} intentos.",
-            f"Semana anterior: {_fmt_min(s['anterior']['minutos'])} ({s['anterior']['dias_activos']} días activos).",
+            f"Semana anterior: {_fmt_min(s['anterior']['minutos'])} ({s['anterior']['dias_activos']} días activos); "
+            f"a esta misma altura llevaba {_fmt_min(s['anterior_a_la_fecha']['minutos'])}. "
+            + _comparar(s["actual"]["minutos"], s["anterior_a_la_fecha"]["minutos"]),
             "Minutos por semana (últimas 8, de la más antigua a la actual): "
             + ", ".join(str(round(w["minutos"])) for w in s["historial"]),
             f"Secciones completadas: {sec['completadas']} de {sec['total']}.",
@@ -263,8 +273,8 @@ def registrar_compromiso(
     fecha_limite: str = "",
 ) -> str:
     """Guarda un compromiso de estudio concreto (qué hará y para cuándo, fecha AAAA-MM-DD).
-    Úsala SOLO cuando el estudiante haya aceptado o propuesto explícitamente ese compromiso
-    en la conversación; nunca por iniciativa propia."""
+    Úsala SOLO cuando el estudiante acepte el compromiso que el tutor le propuso, o pida
+    expresamente guardarlo; nunca por iniciativa propia."""
     try:
         cid = tutor_service.registrar_compromiso(estudiante_id, moodle_courseid, descripcion, fecha_limite)
         return f"Compromiso guardado (id {cid}). Aparecerá en el seguimiento de las próximas conversaciones."

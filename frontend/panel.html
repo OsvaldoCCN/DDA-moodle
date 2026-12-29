@@ -45,17 +45,27 @@
       <!-- KPIs principales -->
       <section class="kpis" aria-label="Indicadores principales">
         <article class="kpi kpi-streak" id="kpiStreak">
-          <div class="kpi-head"><span class="eyebrow">Racha semanal</span><span class="kpi-icon" aria-hidden="true">
+          <div class="kpi-head"><span class="kpi-title"><span class="eyebrow">Racha de estudio</span>
+            <button class="kpi-help" id="streakHelp" type="button" aria-label="Cómo funciona la racha" aria-describedby="streakTip">?</button></span><span class="kpi-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M13.5 1.5s.9 3.2-1.6 6.1C9.6 10.3 8 11.9 8 14.6A4.9 4.9 0 0 0 12.9 19.5a5 5 0 0 0 5-5c0-3.8-2.6-5.7-2.6-5.7s.3 2.4-1.3 3.4c0 0 .9-5.3-.5-10.7ZM12 22.5c-4.6 0-8-3.2-8-7.7 0-2.7 1.2-4.6 2.6-6.1-.1 2 .6 3.6 1.9 4.5-.2 4.4 2.2 6.5 4.7 6.5 1.4 0 2.6-.5 3.5-1.3-.7 2.4-2.6 4.1-4.7 4.1Z"/></svg></span></div>
-          <div class="kpi-value"><b class="num" id="streakNow">0</b><span id="streakUnit">semanas</span></div>
+          <div class="kpi-value"><b class="num" id="streakNow">0</b><span id="streakUnit">días</span></div>
           <p class="kpi-sub" id="streakSub"></p>
-          <div class="streak-weeks" id="streakWeeks" aria-hidden="true"></div>
+          <div class="streak-days" id="streakDays" role="img"></div>
+          <div class="kpi-tip" id="streakTip" role="tooltip" hidden>
+            <strong>Cómo funciona tu racha</strong>
+            <ul>
+              <li>Cuenta los días seguidos en que avanzas en un SCORM o cuestionario.</li>
+              <li>De lunes a viernes, un día sin actividad la reinicia.</li>
+              <li>Sábado y domingo suman si estudias, pero no la cortan.</li>
+              <li>Lo que hagas hoy puede tardar un rato en aparecer.</li>
+            </ul>
+          </div>
         </article>
 
         <article class="kpi">
           <div class="kpi-head"><span class="eyebrow">Esta semana</span>
             <button class="btn-link kpi-edit" id="editGoal" type="button">Editar meta</button></div>
-          <div class="kpi-value"><b class="num" id="weekMin">0</b><span>min</span></div>
+          <div class="kpi-value"><b class="num" id="weekMin">0</b><span id="weekGoal">min</span></div>
           <div class="meter" role="progressbar" aria-label="Avance hacia la meta semanal" id="goalMeter" aria-valuemin="0" aria-valuemax="100"><span id="goalBar"></span></div>
           <p class="kpi-sub" id="weekSub"></p>
         </article>
@@ -117,7 +127,7 @@
       <section class="grid-2">
         <article class="card">
           <div class="card-head">
-            <div><h3>Preguntas por intento</h3><p class="card-legend">Aciertos y errores en cada SCORM</p></div>
+            <div><h3>Preguntas por intento</h3><p class="card-legend">Aciertos y errores en cada SCORM</p><p class="chart-info" id="scorm-unidad"></p></div>
             <label class="sr-only" for="scorm-select">Recurso</label>
             <select id="scorm-select" class="input input-sm"></select>
           </div>
@@ -192,6 +202,7 @@
   <script src="js/session.js"></script>
   <script src="js/api.js"></script>
   <script src="js/theme.js"></script>
+  <script src="js/uso.js"></script>
   <script src="js/progreso.js"></script>
   <script src="js/panel.js"></script>
 </body>

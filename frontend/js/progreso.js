@@ -1,4 +1,4 @@
-// Componentes de constancia y progreso: racha semanal, semana actual, comparación con el
+// Componentes de constancia y progreso: racha diaria, semana actual, comparación con el
 // curso, calendario de actividad (estilo GitHub) y secciones completadas.
 window.Progreso = (function () {
   var $ = function (id) { return document.getElementById(id); };
@@ -14,45 +14,73 @@ window.Progreso = (function () {
   function fmtFecha(s) { var d = parseISO(s); return d.getDate() + " " + MESES[d.getMonth()]; }
   function fmtMin(m) { m = Math.round(Number(m) || 0); return m >= 60 ? (m / 60).toFixed(1).replace(".", ",") + " h" : m + " min"; }
   function plural(n, s, p) { return n === 1 ? s : p; }
+  // Posición de hoy en el calendario: es el último día no futuro
+  function indiceHoy(cal) {
+    var hoy = 0;
+    (cal || []).forEach(function (c, i) { if (!c.futuro) hoy = i; });
+    return hoy;
+  }
 
   // ---------------------------------------------------------------- racha
-  function renderRacha(r, historial) {
-    var card = $("kpiStreak");
+  function renderRacha(r, calendario) {
+    var card = $("kpiStreak"), mejor = "<strong>" + r.maxima + " " + plural(r.maxima, "día", "días") + "</strong>";
     $("streakNow").textContent = r.actual;
-    $("streakUnit").textContent = plural(r.actual, "semana", "semanas");
-    card.classList.toggle("is-active", r.semana_actual_activa);
+    $("streakUnit").textContent = plural(r.actual, "día", "días");
+    card.classList.toggle("is-active", r.hoy_activo);
     card.classList.toggle("is-risk", r.en_riesgo);
 
     var sub;
-    if (r.semana_actual_activa) sub = "¡Esta semana ya cuenta! Tu mejor racha: <strong>" + r.maxima + "</strong>.";
-    else if (r.en_riesgo) sub = "Estudia antes del domingo para <strong>mantener tu racha</strong>.";
-    else if (r.maxima > 0) sub = "Retoma esta semana; tu mejor racha fue de <strong>" + r.maxima + "</strong>.";
-    else sub = "Registra una actividad esta semana para <strong>comenzar tu racha</strong>.";
+    if (r.hoy_activo) sub = r.actual >= r.maxima ? "¡Hoy ya cuenta! Es tu mejor racha." : "¡Hoy ya cuenta! Tu mejor racha: " + mejor + ".";
+    else if (r.en_riesgo) sub = "Estudia hoy para <strong>mantener tu racha</strong>. Si ya lo hiciste, aparecerá en un rato.";
+    else if (r.dia_libre) sub = "El fin de semana no corta tu racha: si estudias, <strong>suma</strong>.";
+    else if (r.maxima > 0) sub = "Retoma hoy; tu mejor racha fue de " + mejor + ".";
+    else sub = "Completa una actividad hoy para <strong>comenzar tu racha</strong>.";
     $("streakSub").innerHTML = sub;
 
-    $("streakWeeks").innerHTML = (historial || []).map(function (w, i, arr) {
-      var cls = (w.intentos > 0 || w.minutos > 0 ? "on" : "") + (i === arr.length - 1 ? " now" : "");
-      return '<i class="' + cls + '"></i>';
+    var hoy = indiceHoy(calendario);
+    var semana = (calendario || []).slice(hoy - hoy % 7, hoy - hoy % 7 + 7);
+    $("streakDays").innerHTML = semana.map(function (c, i) {
+      var cls = [c.intentos > 0 ? "on" : "", i === hoy % 7 ? "hoy" : "", i > 4 ? "libre" : ""].join(" ").trim();
+      return '<span class="' + cls + '"><i></i>' + DIAS[i].charAt(0).toUpperCase() + "</span>";
     }).join("");
+    var activos = semana.map(function (c, i) { return c.intentos > 0 ? DIAS[i] : ""; }).filter(Boolean);
+    $("streakDays").setAttribute("aria-label", "Días con actividad esta semana: " + (activos.join(", ") || "ninguno"));
   }
+
+  // Ayuda "¿Cómo funciona?": con el mouse, el teclado o un toque. Va en posición fija porque la tarjeta recorta lo que sobresale
+  (function () {
+    var btn = $("streakHelp"), tip = $("streakTip"), fijada = false;
+    function mostrar() {
+      tip.hidden = false;
+      var b = btn.getBoundingClientRect(), ancho = tip.offsetWidth;
+      tip.style.left = Math.max(8, Math.min(b.left - 12, document.documentElement.clientWidth - ancho - 8)) + "px";
+      tip.style.top = b.bottom + 8 + "px";
+    }
+    function ocultar() { tip.hidden = true; fijada = false; }
+    btn.addEventListener("mouseenter", mostrar);
+    btn.addEventListener("mouseleave", function () { if (!fijada) ocultar(); });
+    btn.addEventListener("focus", mostrar);
+    btn.addEventListener("blur", ocultar);
+    btn.addEventListener("click", function () { if (fijada) ocultar(); else { mostrar(); fijada = true; } });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") ocultar(); });
+    window.addEventListener("scroll", ocultar, { passive: true });
+  })();
 
   // ---------------------------------------------------------------- semana
   function renderSemana(s) {
-    var act = s.actual, meta = s.meta_minutos || 0;
-    $("weekMin").textContent = Math.round(act.minutos);
-    var pct = s.avance_meta_pct || 0;
+    var act = Math.round(s.actual.minutos), meta = s.meta_minutos || 0, pct = s.avance_meta_pct || 0;
+    $("weekMin").textContent = act;
+    $("weekGoal").textContent = meta ? "de " + meta + " min" : "min";
     $("goalBar").style.width = pct + "%";
     $("goalMeter").setAttribute("aria-valuenow", pct);
     $("goalMeter").classList.toggle("done", pct >= 100);
 
-    var partes = [];
-    if (meta) partes.push(pct >= 100 ? "¡Meta de <strong>" + fmtMin(meta) + "</strong> cumplida!" : "<strong>" + pct + "%</strong> de tu meta de " + fmtMin(meta));
-    var dv = s.variacion_minutos;
-    if (s.anterior.minutos > 0 || act.minutos > 0) {
-      partes.push(dv === 0 ? "igual que la semana pasada" : (dv > 0 ? "+" : "−") + fmtMin(Math.abs(dv)) + " vs. semana pasada");
-    }
-    partes.push(act.dias_activos + " " + plural(act.dias_activos, "día activo", "días activos"));
-    $("weekSub").innerHTML = partes.join(" · ");
+    // Se compara con los mismos días de la semana pasada: contra la semana completa casi siempre parecería peor
+    var dv = act - Math.round(s.anterior_a_la_fecha.minutos), sub;
+    if (!act && !s.anterior_a_la_fecha.minutos) sub = "Aún no hay minutos registrados esta semana.";
+    else if (!dv) sub = "Igual que la semana pasada.";
+    else sub = "<strong>" + fmtMin(Math.abs(dv)) + " " + (dv > 0 ? "más" : "menos") + "</strong> que la semana pasada.";
+    $("weekSub").innerHTML = (meta && pct >= 100 ? "¡Meta cumplida! " : "") + sub;
   }
 
   // ---------------------------------------------------------------- comparación social
@@ -65,11 +93,8 @@ window.Progreso = (function () {
       return;
     }
     card.classList.remove("is-off");
-    var rel = c.diferencia_relativa_pct, pp = c.diferencia_puntos, titular;
-    if (rel != null && rel >= 5) titular = "Vas un " + rel + "% más avanzado que el promedio de tus compañeros";
-    else if (rel == null && pp > 0) titular = "Vas " + Math.round(pp) + " puntos sobre el promedio de tus compañeros";
-    else if (Math.abs(pp) < 5) titular = "Vas al ritmo del promedio de tu curso";
-    else titular = "Estás a " + Math.round(-pp) + " puntos del promedio de tu curso";
+    var pp = c.diferencia_puntos, prom = Math.round(c.promedio_companeros);
+    var titular = "Llevas " + c.mi_progreso + " % del curso; el promedio de tus compañeros es " + prom + " %";
     $("socialHeadline").textContent = titular;
 
     $("socialMe").style.left = Math.max(2, Math.min(98, c.mi_progreso)) + "%";
@@ -113,11 +138,6 @@ window.Progreso = (function () {
       out.push('<rect class="' + cls + '" x="' + (left + col * step) + '" y="' + (top + fila * step) +
         '" width="' + cell + '" height="' + cell + '"><title>' + esc(titulo) + "</title></rect>");
     });
-    // Marca de semana activa (racha) bajo cada columna
-    for (var s = 0; s < semanas; s++) {
-      var activa = cal.slice(s * 7, s * 7 + 7).some(function (c) { return c.intentos > 0; });
-      if (activa) out.push('<rect class="wk-active" x="' + (left + s * step) + '" y="' + (top + 7 * step + 2) + '" width="' + cell + '" height="3" rx="1.5"></rect>');
-    }
     out.push("</svg>");
     box.innerHTML = out.join("");
     var pasados = cal.filter(function (c) { return !c.futuro; });
@@ -147,7 +167,7 @@ window.Progreso = (function () {
   });
 
   function render(p) {
-    renderRacha(p.rachas, p.semana.historial);
+    renderRacha(p.rachas, p.calendario);
     renderSemana(p.semana);
     renderCohorte(p.cohorte);
     renderCalendario(p.calendario);

@@ -77,10 +77,28 @@
 .kpi-icon { color: var(--color-ink-muted); display: grid; }
 .kpi-streak.is-active .kpi-icon { color: var(--color-accent); }
 .kpi-streak.is-risk .kpi-icon { color: var(--brand-amber); }
-.streak-weeks { display: flex; gap: 4px; margin-top: 2px; }
-.streak-weeks i { flex: 1; height: 6px; border-radius: var(--radius-pill); background: var(--color-surface-sunken); }
-.streak-weeks i.on { background: var(--color-accent); }
-.streak-weeks i.now { outline: 2px solid color-mix(in srgb, var(--brand-orange) 35%, transparent); outline-offset: 1px; }
+.kpi-title { display: flex; align-items: center; gap: 6px; }
+.kpi-help {
+  width: 18px; height: 18px; padding: 0; display: grid; place-items: center; border-radius: 50%; cursor: pointer;
+  border: 1px solid var(--color-line-strong); background: none; color: var(--color-ink-soft); font: inherit; font-size: 11px; line-height: 1;
+}
+.kpi-help:hover, .kpi-help:focus-visible { color: var(--color-ink); border-color: var(--color-ink-soft); }
+.kpi-tip {
+  position: fixed; z-index: 50; width: min(300px, calc(100vw - 16px)); padding: var(--space-3) var(--space-4);
+  background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: var(--radius-lg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / .16); font-size: var(--fs-sm); color: var(--color-ink-soft);
+}
+.kpi-tip strong { color: var(--color-ink); }
+.kpi-tip ul { margin: var(--space-2) 0 0; padding-left: 18px; display: grid; gap: 4px; }
+
+/* Un marcador por día de la semana actual; sábado y domingo van punteados porque no cortan la racha */
+.streak-days { display: flex; gap: 4px; margin-top: 2px; }
+.streak-days span { flex: 1; display: grid; gap: 3px; justify-items: center; font-size: var(--fs-xs); color: var(--color-ink-soft); }
+.streak-days i { width: 100%; height: 6px; border-radius: var(--radius-pill); background: var(--color-surface-sunken); }
+.streak-days .libre i { background: none; border: 1px dashed var(--color-line-strong); }
+.streak-days .on i { background: var(--color-accent); border: 0; }
+.streak-days .hoy { color: var(--color-ink); font-weight: var(--fw-bold); }
+.streak-days .hoy i { outline: 2px solid color-mix(in srgb, var(--brand-orange) 35%, transparent); outline-offset: 1px; }
 
 /* Medidor */
 .meter { height: 8px; border-radius: var(--radius-pill); background: var(--color-surface-sunken); overflow: hidden; }
@@ -119,7 +137,6 @@
 .heatmap-wrap rect.d.l4 { fill: var(--heat-4); }
 .heatmap-wrap rect.d.future { fill: none; stroke: var(--color-line); stroke-dasharray: 2 2; }
 .heatmap-wrap rect.d.today { stroke: var(--color-accent); stroke-width: 1.5; }
-.heatmap-wrap rect.wk-active { fill: var(--color-accent); }
 .heatmap-wrap text { font-family: var(--font-body); font-size: 10px; fill: var(--color-ink-soft); }
 
 

@@ -9,18 +9,13 @@ Antes este cálculo estaba duplicado en agent/api.py y agent/tools.py.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.db import fetch_all, fetch_one
 
 ESTADOS_SCORM_OK = {"completed", "passed", "completado"}
 ESTADOS_QUIZ_OK = {"finished", "finalizado"}
-
-# Umbrales de riesgo SRL (porcentaje de logro promedio en cuestionarios)
-UMBRAL_RIESGO_ALTO = 64
-UMBRAL_RIESGO_MEDIO = 76
-PROGRESO_MINIMO = 50
 
 META_NOTA_DEFECTO = 70.0
 META_MINUTOS_DEFECTO = 60
@@ -58,17 +53,6 @@ def scorm_completado(estado: Optional[str]) -> bool:
 
 def quiz_completado(estado: Optional[str]) -> bool:
     return (estado or "").lower() in ESTADOS_QUIZ_OK
-
-
-def nivel_riesgo(promedio_pct: float, progreso: int, hay_items: bool) -> str:
-    """promedio_pct: logro promedio en cuestionarios (0-100), cada uno sobre su propio máximo."""
-    if not hay_items:
-        return "medio"
-    if promedio_pct < UMBRAL_RIESGO_ALTO or progreso < PROGRESO_MINIMO:
-        return "alto"
-    if promedio_pct < UMBRAL_RIESGO_MEDIO:
-        return "medio"
-    return "bajo"
 
 
 def nombre_seccion(numero: int, nombre: Optional[str]) -> str:
@@ -137,6 +121,15 @@ def intentos_scorm(estudiante_id: int, course_id: int) -> List[Dict[str, Any]]:
     )
 
 
+def minutos_ultimos_7_dias(estudiante_id: int, course_id: int) -> float:
+    fila = fetch_one(
+        """SELECT COALESCE(SUM(segundos), 0) / 60 AS minutos FROM actividad_diaria
+           WHERE estudiante_id = %s AND moodle_courseid = %s AND fecha > %s""",
+        (estudiante_id, course_id, date.today() - timedelta(days=7)),
+    )
+    return float(fila["minutos"])
+
+
 def metas(estudiante_id: int, course_id: int) -> Tuple[float, int]:
     fila = fetch_one(
         """SELECT meta_nota_porcentaje, meta_minutos_semanales FROM resumen_lad_estudiante
@@ -158,11 +151,10 @@ def construir_lad(
     filas_scorm: List[Dict[str, Any]],
     meta_nota: float,
     meta_minutos: int,
-    ahora: Optional[datetime] = None,
+    min_semana: float = 0.0,
 ) -> Dict[str, Any]:
-    """Cálculo puro (sin BD) del LAD a partir de filas ya consultadas. Facilita las pruebas."""
-    ahora = ahora or datetime.now()
-    hace_7d = ahora - timedelta(days=7)
+    """Cálculo puro (sin BD) del LAD a partir de filas ya consultadas. Facilita las pruebas.
+    min_semana: minutos de los últimos 7 días, según actividad_diaria."""
 
     nombres_quiz: Dict[int, str] = {}
     nombres_scorm: Dict[int, str] = {}
@@ -188,7 +180,6 @@ def construir_lad(
     # Cuestionarios
     quizzes: Dict[int, Dict[str, Any]] = {}
     lista_intentos_quiz: List[Dict[str, Any]] = []
-    min_semana = 0.0
     for f in filas_quiz:
         qid = f["moodle_quizid"]
         q = quizzes.setdefault(qid, {
@@ -212,8 +203,6 @@ def construir_lad(
         q["completado"] = q["completado"] or quiz_completado(f["estado"])
         if f["fecha_registro"]:
             q["ultima_fecha"] = f["fecha_registro"]
-            if f["fecha_registro"] >= hace_7d:
-                min_semana += minutos
         lista_intentos_quiz.append({
             "quiz_id": qid,
             "nombre": q["nombre"],
@@ -247,8 +236,6 @@ def construir_lad(
         s["total"] = len(res)
         if f["fecha_registro"]:
             s["ultima_fecha"] = f["fecha_registro"]
-            if f["fecha_registro"] >= hace_7d:
-                min_semana += segundos / 60
         lista_intentos_scorm.append({
             "scorm_id": sid,
             "nombre": nombres_scorm.get(sid, f"Módulo {sid}"),
@@ -349,7 +336,6 @@ def construir_lad(
             "tiempo_total_min": tiempo_scorm_min + tiempo_quiz_min,
             "tiempo_semana_min": round(min_semana, 1),
             "progreso": progreso,
-            "riesgo": nivel_riesgo(promedio, progreso, bool(items)),
             "meta_nota_porcentaje": meta_nota,
             "meta_minutos_semanales": meta_minutos,
         },
@@ -376,6 +362,7 @@ def obtener_lad(estudiante_id: int, course_id: int) -> Optional[Dict[str, Any]]:
         intentos_scorm(estudiante_id, course_id),
         meta_nota,
         meta_minutos,
+        min_semana=minutos_ultimos_7_dias(estudiante_id, course_id),
     )
 
 
@@ -398,12 +385,14 @@ def resumen_texto(lad: Dict[str, Any]) -> str:
         "=== PANEL DE APRENDIZAJE DEL ESTUDIANTE ===",
         f"- SCORMs completados: {r['scorm_completados']}/{r['scorm_total']}",
         f"- Cuestionarios completados: {r['quizzes_completados']}/{r['quizzes_total']}",
-        f"- Logro promedio en cuestionarios: {r['promedio_quizzes_pct']} % (mejor intento de cada uno)",
+        (f"- Logro promedio en cuestionarios: {r['promedio_quizzes_pct']} % (mejor intento de cada uno); "
+         if any(q["intentos"] for q in lad["quizzes"]) else "- Aún no rinde cuestionarios; ")
+        + f"su meta de logro es {r['meta_nota_porcentaje']:g} %",
         f"- Tiempo total de estudio: {r['tiempo_total_min']} min "
         f"(SCORMs: {r['tiempo_scorm_min']} min, cuestionarios: {r['tiempo_quiz_min']} min)",
         f"- Tiempo en los últimos 7 días: {r['tiempo_semana_min']} min "
         f"(meta semanal: {r['meta_minutos_semanales']} min)",
-        f"- Progreso general: {r['progreso']}% | Nivel de riesgo SRL: {r['riesgo']}",
+        f"- Progreso general: {r['progreso']}%",
     ]
     # Solo agregados por sección: el detalle por actividad lo entregan las herramientas
     # consultar_esfuerzo_scorm y consultar_rendimiento_cuestionarios (menos tokens y latencia)

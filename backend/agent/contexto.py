@@ -1,5 +1,5 @@
 """Utilidades para armar el contexto de los nodos (sin dependencias del LLM, para probarlas)."""
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, List
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -10,6 +10,10 @@ DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "doming
 def hoy_texto() -> str:
     d = date.today()
     return f"{DIAS[d.weekday()]} {d.isoformat()}"
+
+
+def proximos_dias(n: int) -> List[str]:
+    return [(date.today() + timedelta(days=i)).isoformat() for i in range(1, n + 1)]
 
 
 def texto(m) -> str:

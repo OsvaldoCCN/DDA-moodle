@@ -7,7 +7,7 @@ ejecutan ALTER TABLE en tiempo de ejecución.
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from sync.moodle_client import call_moodle_api
@@ -20,6 +20,51 @@ MapaSecciones = Dict[Tuple[str, int], Tuple[int, Optional[str]]]
 
 def _ts_a_fecha(ts) -> Optional[datetime]:
     return datetime.fromtimestamp(ts) if ts and ts > 0 else None
+
+
+def repartir_actividad(previo: Optional[Dict[str, Any]], segundos: int, inicio: Optional[datetime],
+                       ultima: datetime) -> List[Tuple[date, int]]:
+    """Qué sumar a cada día: [(fecha, segundos)]. `previo` es el intento guardado en la sincronización
+    anterior ({segundos, ultima}) o None si es nuevo.
+
+    Lo avanzado desde la vez anterior se anota en el día de la última actividad. Un intento nuevo que
+    empezó otro día deja ese día con 0 segundos: hubo actividad, pero no se sabe cuánta.
+    """
+    if previo is None:
+        dias = [(ultima.date(), segundos)]
+        if inicio and inicio.date() < ultima.date():
+            dias.insert(0, (inicio.date(), 0))
+        return dias
+    nuevos = max(0, segundos - int(previo["segundos"] or 0))
+    if nuevos or (previo["ultima"] and ultima > previo["ultima"]):
+        return [(ultima.date(), nuevos)]
+    return []
+
+
+def _registrar_actividad(cursor, estudiante_id: int, course_id: int, tipo: str, instancia_id: int, intento: int,
+                         segundos: int, inicio: Optional[datetime], ultima: Optional[datetime]) -> None:
+    """Anota la actividad del día. Se llama ANTES de actualizar el histórico, que guarda el estado anterior."""
+    if tipo == "scorm":
+        cursor.execute(
+            """SELECT tiempo_invertido_segundos AS segundos, fecha_registro AS ultima FROM historico_scorm
+               WHERE estudiante_id = %s AND moodle_courseid = %s AND moodle_scormid = %s AND numero_intento = %s""",
+            (estudiante_id, course_id, instancia_id, intento))
+    else:
+        cursor.execute(
+            """SELECT ROUND(minutos_usados * 60) AS segundos, fecha_registro AS ultima FROM historico_cuestionarios
+               WHERE estudiante_id = %s AND moodle_quizid = %s AND numero_intento = %s""",
+            (estudiante_id, instancia_id, intento))
+    previo = cursor.fetchone()
+    ultima = ultima or (previo["ultima"] if previo else None) or datetime.now()
+    for dia, seg in repartir_actividad(previo, segundos, inicio, ultima):
+        momento = ultima if dia == ultima.date() else inicio
+        cursor.execute(
+            """INSERT INTO actividad_diaria
+               (estudiante_id, moodle_courseid, fecha, tipo, instancia_id, numero_intento, segundos, ultima_actividad)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+               ON DUPLICATE KEY UPDATE segundos = segundos + VALUES(segundos),
+                 ultima_actividad = GREATEST(ultima_actividad, VALUES(ultima_actividad))""",
+            (estudiante_id, course_id, dia, tipo, instancia_id, intento, seg, momento))
 
 
 def obtener_actividades(course_id: int) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -90,6 +135,8 @@ def sincronizar_intentos_quiz(cursor, moodle_userid, estudiante_id, course_id, q
     intentos = MoodleSRLParser.limpiar_intentos_cuestionario(raw, puntaje_maximo)
     for it in intentos:
         fecha = _ts_a_fecha(it.get("fecha_fin") or it.get("fecha_inicio"))
+        _registrar_actividad(cursor, estudiante_id, course_id, "quiz", quiz_id, it["numero_intento"],
+                             round(it["minutos_usados"] * 60), _ts_a_fecha(it.get("fecha_inicio")), fecha)
         cursor.execute(
             """INSERT INTO historico_cuestionarios
                (estudiante_id, moodle_courseid, moodle_quizid, numero_intento, estado, nota, nota_maxima,
@@ -113,6 +160,7 @@ def sincronizar_tracking_scorm(cursor, moodle_userid, estudiante_id, course_id, 
     guardados = 0
     for intento in range(1, max_intentos + 1):
         estado, tiempo, puntaje, suspend, fecha_ts = "incomplete", 0, 0.0, None, 0
+        inicio_ts = 0
         hubo_interaccion = hay_tracks = False
 
         for sco in res_scoes["scoes"]:
@@ -132,11 +180,15 @@ def sincronizar_tracking_scorm(cursor, moodle_userid, estudiante_id, course_id, 
             puntaje = max(puntaje, d["puntaje_raw"])
             suspend = d["suspend_data"] or suspend
             fecha_ts = max(fecha_ts, d.get("fecha_actividad") or 0)
+            if d["fecha_inicio"]:
+                inicio_ts = min(inicio_ts or d["fecha_inicio"], d["fecha_inicio"])
 
         if not hay_tracks:
             break  # no hay más intentos
         if hubo_interaccion:
             fecha = _ts_a_fecha(fecha_ts)
+            _registrar_actividad(cursor, estudiante_id, course_id, "scorm", scorm_id, intento, tiempo,
+                                 _ts_a_fecha(inicio_ts), fecha)
             cursor.execute(
                 """INSERT INTO historico_scorm
                    (estudiante_id, moodle_courseid, moodle_scormid, numero_intento, estado,

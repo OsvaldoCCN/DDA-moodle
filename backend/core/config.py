@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import os
 import secrets
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
@@ -103,6 +104,11 @@ class Settings:
 
 
 settings = Settings()
+
+# Los días y semanas se cuentan en la hora del estudiante, aunque el servidor esté en UTC (tzset no existe en Windows)
+if hasattr(time, "tzset"):
+    os.environ["TZ"] = settings.zona_horaria
+    time.tzset()
 
 if not settings.auth_secret:
     # Sin secreto configurado se genera uno efímero: los tokens dejan de valer al reiniciar.

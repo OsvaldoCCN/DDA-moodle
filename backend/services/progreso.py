@@ -1,12 +1,10 @@
-"""Constancia y progreso del estudiante: actividad, rachas semanales, resumen semanal,
+"""Constancia y progreso del estudiante: actividad, racha diaria, resumen semanal,
 secciones completadas y comparación anónima con el curso.
 
 Definiciones (documentadas en docs/decisiones.md):
-  - Evento de actividad: un intento registrado (SCORM o cuestionario) con fecha.
-  - Semana: lunes a domingo (ISO). Una semana es "activa" si tiene al menos un evento.
-  - Racha actual: semanas activas consecutivas que terminan en la semana actual. Si la
-    semana actual aún no tiene actividad, la racha sigue viva (en riesgo) contando desde
-    la semana anterior.
+  - Evento de actividad: un intento (SCORM o cuestionario) en el que se avanzó ese día (actividad_diaria).
+  - Racha: días seguidos con actividad. Sábado y domingo suman si hay actividad, pero no cortan. El día de
+    hoy sin actividad tampoco corta: la racha queda "en riesgo" hasta que termine.
   - Sección completada: todas sus actividades (SCORM + cuestionarios) completadas.
   - Comparación social: solo agregados del curso y solo si hay al menos COHORTE_MIN
     estudiantes; el propio estudiante se excluye del promedio de "compañeros".
@@ -89,41 +87,47 @@ def calendario(dias: Dict[date, Dict[str, float]], hoy: date) -> List[Dict[str, 
     return salida
 
 
-def calcular_rachas(semanas_activas: Set[date], hoy: date) -> Dict[str, Any]:
-    """Rachas semanales a partir del conjunto de lunes de semanas activas."""
-    semana_actual = inicio_semana(hoy)
-    activa_actual = semana_actual in semanas_activas
+def es_dia_libre(d: date) -> bool:
+    """Sábado y domingo: estudiar suma a la racha, no hacerlo no la corta."""
+    return d.weekday() >= 5
 
-    # Racha actual
-    cursor = semana_actual if activa_actual else semana_actual - timedelta(weeks=1)
-    actual = 0
-    while cursor in semanas_activas:
-        actual += 1
-        cursor -= timedelta(weeks=1)
 
-    # Racha máxima histórica
-    maxima, corrida, previa = 0, 0, None
-    for s in sorted(semanas_activas):
-        corrida = corrida + 1 if previa is not None and s - previa == timedelta(weeks=1) else 1
+def _se_corta_entre(previo: date, siguiente: date) -> bool:
+    """True si hay algún día hábil sin actividad entre dos días activos."""
+    dias = (previo + timedelta(days=i) for i in range(1, (siguiente - previo).days))
+    return any(not es_dia_libre(d) for d in dias)
+
+
+def calcular_rachas(dias_activos: Set[date], hoy: date) -> Dict[str, Any]:
+    """Racha diaria a partir del conjunto de días con actividad."""
+    actual = maxima = corrida = 0
+    previo: Optional[date] = None
+    for d in sorted(x for x in dias_activos if x <= hoy):
+        corrida = 1 if previo is None or _se_corta_entre(previo, d) else corrida + 1
         maxima = max(maxima, corrida)
-        previa = s
+        previo = d
+    # Hoy todavía no cuenta en contra: queda tiempo para estudiar
+    if previo is not None and not _se_corta_entre(previo, hoy):
+        actual = corrida
 
+    hoy_activo = hoy in dias_activos
     return {
         "actual": actual,
-        "maxima": max(maxima, actual),
-        "semana_actual_activa": activa_actual,
-        # La racha sigue viva pero se pierde si no estudia antes del domingo
-        "en_riesgo": (not activa_actual) and actual > 0,
-        "semanas_activas_total": len(semanas_activas),
+        "maxima": maxima,
+        "hoy_activo": hoy_activo,
+        "dia_libre": es_dia_libre(hoy),
+        # La racha sigue viva, pero se pierde si no estudia hoy
+        "en_riesgo": actual > 0 and not hoy_activo and not es_dia_libre(hoy),
+        "dias_activos_total": len(dias_activos),
     }
 
 
 def resumen_semanal(dias: Dict[date, Dict[str, float]], hoy: date, meta_minutos: int) -> Dict[str, Any]:
     semana_actual = inicio_semana(hoy)
 
-    def _totales(lunes: date) -> Dict[str, Any]:
+    def _totales(lunes: date, n_dias: int = 7) -> Dict[str, Any]:
         mins, intentos, activos = 0.0, 0, 0
-        for i in range(7):
+        for i in range(n_dias):
             info = dias.get(lunes + timedelta(days=i))
             if info:
                 mins += info["minutos"]
@@ -133,11 +137,14 @@ def resumen_semanal(dias: Dict[date, Dict[str, float]], hoy: date, meta_minutos:
 
     actual = _totales(semana_actual)
     anterior = _totales(semana_actual - timedelta(weeks=1))
+    # Mismos días de la semana pasada: comparar con la semana completa siempre dejaría atrás a la actual
+    anterior_a_la_fecha = _totales(semana_actual - timedelta(weeks=1), hoy.weekday() + 1)
     historial = [_totales(semana_actual - timedelta(weeks=k)) for k in range(SEMANAS_HISTORIAL - 1, -1, -1)]
     return {
         "actual": actual,
         "anterior": anterior,
-        "variacion_minutos": round(actual["minutos"] - anterior["minutos"], 1),
+        "anterior_a_la_fecha": anterior_a_la_fecha,
+        "variacion_minutos": round(actual["minutos"] - anterior_a_la_fecha["minutos"], 1),
         "meta_minutos": meta_minutos,
         "avance_meta_pct": min(100, round(actual["minutos"] / meta_minutos * 100)) if meta_minutos else 0,
         "historial": historial,
@@ -202,7 +209,6 @@ def comparar_con_cohorte(
     por_debajo = sum(1 for p in progresos if p < mio)
     percentil = round(por_debajo / len(progresos) * 100) if progresos else 50
     diferencia_pp = round(mio - prom, 1)
-    diferencia_rel = round((mio - prom) / prom * 100) if prom > 0 else None
 
     if percentil >= 67:
         tramo = "superior"
@@ -218,7 +224,6 @@ def comparar_con_cohorte(
         "promedio_companeros": round(prom, 1),
         "mediana_companeros": round(median(progresos), 1) if progresos else 0.0,
         "diferencia_puntos": diferencia_pp,
-        "diferencia_relativa_pct": diferencia_rel,
         "tramo": tramo,
         "pct_companeros_activos_semana": round(
             sum(1 for o in otros if o.get("activo_semana")) / len(otros) * 100
@@ -228,15 +233,11 @@ def comparar_con_cohorte(
 
 # --------------------------------------------------------------------------- consultas
 def _eventos(estudiante_id: int, course_id: int) -> List[Dict[str, Any]]:
-    filas = fetch_all(
-        """SELECT fecha_registro AS fecha, tiempo_invertido_segundos / 60 AS minutos
-           FROM historico_scorm WHERE estudiante_id = %s AND moodle_courseid = %s
-           UNION ALL
-           SELECT fecha_registro AS fecha, minutos_usados AS minutos
-           FROM historico_cuestionarios WHERE estudiante_id = %s AND moodle_courseid = %s""",
-        (estudiante_id, course_id, estudiante_id, course_id),
+    return fetch_all(
+        """SELECT fecha, segundos / 60 AS minutos FROM actividad_diaria
+           WHERE estudiante_id = %s AND moodle_courseid = %s""",
+        (estudiante_id, course_id),
     )
-    return filas
 
 
 def _completados(estudiante_id: int, course_id: int):
@@ -293,7 +294,6 @@ def _progreso_cohorte(course_id: int, desde_semana: datetime) -> List[Dict[str, 
 def obtener_progreso(estudiante_id: int, course_id: int, meta_minutos: int, hoy: Optional[date] = None) -> Dict[str, Any]:
     hoy = hoy or date.today()
     dias = actividad_por_dia(_eventos(estudiante_id, course_id))
-    semanas = {inicio_semana(d) for d in dias}
 
     catalogo = fetch_all(
         """SELECT tipo, instancia_id, seccion_numero, seccion_nombre
@@ -308,7 +308,7 @@ def obtener_progreso(estudiante_id: int, course_id: int, meta_minutos: int, hoy:
 
     return {
         "calendario": calendario(dias, hoy),
-        "rachas": calcular_rachas(semanas, hoy),
+        "rachas": calcular_rachas(set(dias), hoy),
         "semana": resumen_semanal(dias, hoy, meta_minutos),
         "secciones": secciones_completadas(catalogo, secciones, scorm_ok, quiz_ok),
         "cohorte": obtener_cohorte(estudiante_id, course_id, hoy),

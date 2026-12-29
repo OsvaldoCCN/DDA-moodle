@@ -33,8 +33,8 @@ def main() -> None:
             print("Cerrando sesión del tutor.")
             break
         r = responder(args.estudiante, args.curso, texto, turnos[-settings.chat_turnos_contexto:])
-        turnos.append({"usuario": texto, "tutor": r["respuesta"]})
-        print(f"\n[Fase={r['fase']} | Juez={r['juez']} | Herramientas={', '.join(r['herramientas']) or '-'} | "
+        turnos.append({"usuario": texto, "tutor": r["respuesta"], "fase": r["fase"]})
+        print(f"\n[Fase={r['fase']} | Camino={r['camino']} | Ánimo={r['traza']['animo']} | Juez={r['juez']} | Herramientas={', '.join(r['herramientas']) or '-'} | "
               f"{r['latencia_ms']} ms | tokens {r['tokens_entrada']}+{r['tokens_salida']}]")
         if r["verificador"]:
             print(f"[Verificador: {'; '.join(r['verificador'])}]")

@@ -10,17 +10,19 @@
 //   guardarMetas(courseId, nota, minutos)
 //   chat(courseId, mensaje, sessionId) -> { respuesta, fase, juez }
 //   historial(courseId)          -> [{ rol, texto, fase }]
+//   eventos(courseId, visita, [{ tipo, detalle, hace_ms }], alSalir)   (ver js/uso.js)
 (function () {
   var C = window.CONFIG;
 
   function ApiError(message, status) { var e = new Error(message); e.status = status; return e; }
 
-  async function http(method, path, body) {
+  async function http(method, path, body, alSalir) {
     var headers = { "Content-Type": "application/json" };
     var token = SESSION.token();
     if (token) headers.Authorization = "Bearer " + token;
     var res = await fetch(C.API_URL + path, {
-      method: method, headers: headers, body: body ? JSON.stringify(body) : undefined
+      method: method, headers: headers, body: body ? JSON.stringify(body) : undefined,
+      keepalive: !!alSalir // termina de enviarse aunque se cierre la página
     });
     if (!res.ok) {
       var detalle = "Error " + res.status;
@@ -50,7 +52,10 @@
     },
     historial: function (courseId) { return http("GET", "/api/chat/historial" + q(courseId)); },
     saludo: function (courseId) { return http("GET", "/api/chat/saludo" + q(courseId)); },
-    valorar: function (interaccionId, valor) { return http("POST", "/api/chat/valoracion", { interaccion_id: interaccionId, valor: valor }); }
+    valorar: function (interaccionId, valor) { return http("POST", "/api/chat/valoracion", { interaccion_id: interaccionId, valor: valor }); },
+    eventos: function (courseId, visita, eventos, alSalir) {
+      return http("POST", "/api/eventos", { course_id: Number(courseId), visita_id: visita, eventos: eventos }, alSalir);
+    }
   };
 
   // ---------------------------------------------------------------- modo de ejemplo
@@ -81,7 +86,7 @@
     return {
       estudiante: { id: 1, anon_id: "usr-demo01" }, course_id: 5,
       resumen: { promedio_quizzes_pct: 80, quizzes_completados: 1, quizzes_total: 3, scorm_completados: 5, scorm_total: 14, scorm_iniciados: 7,
-        tiempo_scorm_min: 39, tiempo_quiz_min: 26, tiempo_total_min: 65, tiempo_semana_min: 6.3, progreso: 35, riesgo: "medio",
+        tiempo_scorm_min: 39, tiempo_quiz_min: 26, tiempo_total_min: 65, tiempo_semana_min: 6.3, progreso: 35,
         meta_nota_porcentaje: MOCK_METAS.nota, meta_minutos_semanales: MOCK_METAS.minutos },
       quizzes: [{ quiz_id: 19, nombre: "Evaluación formativa · Derivadas", mejor_nota: 8, nota_maxima: 10, intentos: 2, minutos: 26, completado: true, fecha_cierre: 0 }],
       scorm: [], scorm_por_unidad: unidades, intentos_scorm: S, intentos_quiz: Q
@@ -107,11 +112,12 @@
       for (var i = 0; i < 7; i++) { var x = new Date(l); x.setDate(x.getDate() + i); var v = dias[iso(x)] || 0; m += v; if (v) a++; }
       hist.push({ inicio: iso(l), minutos: m, intentos: a, dias_activos: a });
     }
-    var act = hist[7], ant = hist[6];
+    var act = hist[7], ant = hist[6], finde = hoy.getDay() % 6 === 0, aLaFecha = 0;
+    for (var j = 0; j <= (hoy.getDay() + 6) % 7; j++) { var y = lunes(new Date(hoy.getTime() - 7 * 864e5)); y.setDate(y.getDate() + j); aLaFecha += dias[iso(y)] || 0; }
     return {
       calendario: cal,
-      rachas: { actual: 4, maxima: 6, semana_actual_activa: act.minutos > 0, en_riesgo: act.minutos === 0, semanas_activas_total: 13 },
-      semana: { actual: act, anterior: ant, variacion_minutos: act.minutos - ant.minutos, meta_minutos: MOCK_METAS.minutos,
+      rachas: { actual: 4, maxima: 6, hoy_activo: !!dias[iso(hoy)], dia_libre: finde, en_riesgo: !dias[iso(hoy)] && !finde, dias_activos_total: 13 },
+      semana: { actual: act, anterior: ant, anterior_a_la_fecha: { minutos: aLaFecha }, variacion_minutos: act.minutos - aLaFecha, meta_minutos: MOCK_METAS.minutos,
         avance_meta_pct: Math.min(100, Math.round(act.minutos / MOCK_METAS.minutos * 100)), historial: hist },
       secciones: { total: 4, completadas: 1, secciones: [
         { seccion_numero: 1, nombre: "Unidad 1 · Límites", actividades: 4, completadas: 4, porcentaje: 100, completada: true, fecha_completada: "2026-11-28" },
@@ -120,13 +126,13 @@
         { seccion_numero: 4, nombre: "Unidad 4 · Aplicaciones", actividades: 4, completadas: 0, porcentaje: 0, completada: false, fecha_completada: null }
       ] },
       cohorte: { disponible: true, n_estudiantes: 28, mi_progreso: 35, promedio_companeros: 29.2, mediana_companeros: 27, diferencia_puntos: 5.8,
-        diferencia_relativa_pct: 20, tramo: "medio", pct_companeros_activos_semana: 61 }
+        tramo: "medio", pct_companeros_activos_semana: 61 }
     };
   }
 
   function mockReply(t) {
     var s = t.toLowerCase();
-    if (/racha|semana|constan/.test(s)) return ["monitoreo", "Llevas **4 semanas seguidas** con actividad. ¿Qué te ha ayudado a mantener ese ritmo?"];
+    if (/racha|semana|constan/.test(s)) return ["monitoreo", "Llevas **4 días seguidos** con actividad. ¿Qué te ha ayudado a mantener ese ritmo?"];
     if (/nota|quiz|cuestionario/.test(s)) return ["monitoreo", "Subiste de 4,2 a 5,9 en la evaluación de derivadas. ¿Qué cambiaste entre un intento y otro?"];
     if (/meta|plan|organiz/.test(s)) return ["planificacion", "Tu meta es de 90 minutos semanales. ¿En qué días de esta semana podrías reservar ese tiempo?"];
     return ["reflexion", "¿Qué dato de tu panel te llamó más la atención y por qué?"];
@@ -157,10 +163,11 @@
     historial: async function () { return []; },
     saludo: async function () {
       await sleep(150);
-      return { mensaje: "Hola, Camila. Llevas 4 semanas seguidas estudiando, pero esta semana aún no registras actividad. Una sesión corta basta para mantener tu racha. ¿Cuándo podrías hacerla?",
+      return { mensaje: "Hola, Camila. Llevas una racha de 4 días. ¿Quieres que organicemos lo que queda de la semana?",
         sugerencias: ["Ayúdame a planificar mi semana", "¿Qué me conviene hacer primero?"] };
     },
-    valorar: async function () { await sleep(100); return { ok: true }; }
+    valorar: async function () { await sleep(100); return { ok: true }; },
+    eventos: async function () { return { ok: true }; }
   };
 
   window.API = C.USE_MOCK ? mock : real;

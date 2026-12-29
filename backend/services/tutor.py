@@ -10,6 +10,8 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.db import execute, fetch_all, fetch_one, insert
+from services import lad as lad_service
+from services import uso
 
 ESTADOS_COMPROMISO = ("pendiente", "cumplido", "no_cumplido", "cancelado")
 MAX_DESCRIPCION = 300
@@ -93,6 +95,7 @@ def actualizar_compromiso(estudiante_id: int, course_id: int, compromiso_id: int
 
 def guardar_meta(estudiante_id: int, course_id: int, minutos: int, nota_porcentaje: Optional[int]) -> None:
     minutos, nota = validar_meta(minutos, nota_porcentaje)
+    antes = lad_service.metas(estudiante_id, course_id)
     execute(
         """INSERT INTO resumen_lad_estudiante
            (estudiante_id, moodle_courseid, meta_minutos_semanales, meta_nota_porcentaje)
@@ -101,6 +104,7 @@ def guardar_meta(estudiante_id: int, course_id: int, minutos: int, nota_porcenta
              meta_nota_porcentaje = COALESCE(%s, meta_nota_porcentaje)""",
         (estudiante_id, course_id, minutos, nota, nota),
     )
+    uso.registrar_cambio_meta(estudiante_id, course_id, antes, lad_service.metas(estudiante_id, course_id), "tutor")
 
 
 # --------------------------------------------------------------------------- plazos (pura)
@@ -145,8 +149,8 @@ def construir_saludo(nombre: Optional[str], progreso: Dict[str, Any], plazos_: D
         texto = f"El cuestionario «{cierre['nombre']}» cierra {cuando}. ¿Quieres que organicemos cómo llegar preparado?"
         sugerencias = ["Ayúdame a planificar", "¿Qué debería repasar?", "¿Cómo voy esta semana?"]
     elif rachas.get("en_riesgo") and rachas.get("actual", 0) >= 2:
-        texto = (f"Llevas {rachas['actual']} semanas seguidas estudiando, pero esta semana aún no registras "
-                 "actividad. Una sesión corta basta para mantener tu racha. ¿Cuándo podrías hacerla?")
+        texto = (f"Llevas una racha de {rachas['actual']} días y hoy aún no aparece actividad tuya. "
+                 "Una sesión corta basta para mantenerla. ¿En qué momento podrías hacerla?")
         sugerencias = ["Ayúdame a planificar mi semana", "¿Qué me conviene hacer primero?"]
     elif semana.get("avance_meta_pct", 0) >= 100:
         texto = "¡Ya cumpliste tu meta de esta semana! ¿Qué te funcionó para lograrlo?"
@@ -166,12 +170,13 @@ def turnos_de_sesion(estudiante_id: int, course_id: int, session_id: str, limite
     """Últimos turnos de la sesión actual (de más antiguo a más reciente). Reemplaza la memoria
     en RAM: sobrevive a reinicios y no crece sin límite."""
     filas = fetch_all(
-        """SELECT mensaje_usuario, respuesta_agente FROM interacciones_bot
+        """SELECT mensaje_usuario, respuesta_agente, contexto_srl_inyectado FROM interacciones_bot
            WHERE estudiante_id = %s AND moodle_courseid = %s AND session_id = %s
            ORDER BY id DESC LIMIT %s""",
         (estudiante_id, course_id, session_id, limite),
     )
-    return [{"usuario": f["mensaje_usuario"], "tutor": f["respuesta_agente"]} for f in reversed(filas)]
+    return [{"usuario": f["mensaje_usuario"], "tutor": f["respuesta_agente"],
+             "fase": f["contexto_srl_inyectado"] or ""} for f in reversed(filas)]
 
 
 def registrar_interaccion(estudiante_id: int, course_id: int, session_id: Optional[str], mensaje: str,
@@ -180,12 +185,13 @@ def registrar_interaccion(estudiante_id: int, course_id: int, session_id: Option
         """INSERT INTO interacciones_bot
            (estudiante_id, moodle_courseid, session_id, mensaje_usuario, respuesta_agente,
             contexto_srl_inyectado, herramientas, juez_estado, respuesta_original,
-            latencia_ms, tokens_entrada, tokens_salida)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            latencia_ms, tokens_entrada, tokens_salida, version_tutor, traza)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
         (estudiante_id, course_id, session_id, mensaje, resultado["respuesta"], resultado["fase"],
          json.dumps(resultado["herramientas"]) if resultado["herramientas"] else None,
          resultado["juez"], resultado.get("original"), resultado["latencia_ms"],
-         resultado["tokens_entrada"], resultado["tokens_salida"]),
+         resultado["tokens_entrada"], resultado["tokens_salida"], resultado.get("version"),
+         json.dumps(resultado["traza"], ensure_ascii=False) if resultado.get("traza") else None),
     )
 
 

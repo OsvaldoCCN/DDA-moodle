@@ -43,6 +43,7 @@ class MoodleSRLParser:
             "tiempo_segundos": 0,
             "suspend_data": None,
             "fecha_actividad": None,
+            "fecha_inicio": None,
         }
         
         max_timemodified = 0
@@ -51,7 +52,8 @@ class MoodleSRLParser:
         for track in tracks:
             elemento = track.get('element')
             valor = track.get('value')
-            tm = track.get('timemodified')
+            # Moodle informa la última modificación como un elemento más de la lista
+            tm = valor if elemento == 'timemodified' else track.get('timemodified')
             if tm:
                 try:
                     max_timemodified = max(max_timemodified, int(tm))
@@ -86,6 +88,7 @@ class MoodleSRLParser:
                 except (ValueError, TypeError):
                     pass
 
+        datos["fecha_inicio"] = start_time or None
         ts_final = max_timemodified or start_time
         if ts_final > 0:
             datos["fecha_actividad"] = ts_final

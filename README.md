@@ -4,7 +4,7 @@ Plataforma web de apoyo al **Aprendizaje Autorregulado (SRL)** para estudiantes 
 la Facultad de Ciencias de la Ingeniería (UACh). Combina:
 
 - **Panel de aprendizaje (LAD)** con métricas de actividad y progreso obtenidas de Moodle/Siveduc:
-  racha semanal, calendario de actividad, minutos de la semana frente a la meta, secciones completadas,
+  racha diaria, calendario de actividad, minutos de la semana frente a la meta, secciones completadas,
   rendimiento por intento y una comparación **anónima** con el promedio del curso.
 - **Tutor socrático conversacional** (LangGraph + LLM) que acompaña las fases de Planeación,
   Ejecución y Autorreflexión sin resolver tareas ni explicar materia.
@@ -64,6 +64,7 @@ mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_auth.sql
 mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_tutor.sql
 mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_material.sql
 mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_textos.sql
+mysql -h 127.0.0.1 -P 3307 -u <usuario> -p srl_tesis_db < sql/migracion_trazas.sql
 
 # 5. Servidor (API + frontend) en http://127.0.0.1:8000
 uvicorn api.main:app --reload --port 8000
@@ -85,7 +86,8 @@ antes de la `@` como contraseña inicial.
 | Comparar modelos de búsqueda (usa OpenRouter) | `python -m scripts.evaluar_busqueda` |
 | Evaluar qué herramienta elige el tutor (usa el LLM) | `python -m scripts.evaluar_herramientas` |
 | Evaluar el filtro de entrada del tutor (usa el LLM) | `python -m scripts.evaluar_entrada` |
-| Crear / borrar estudiantes de prueba | `python -m scripts.datos_prueba --curso 5 [--borrar]` |
+| Ver qué responde el tutor en cada camino (usa el LLM, datos simulados) | `python -m scripts.evaluar_caminos` |
+| Crear / borrar estudiantes de prueba | `python -m scripts.datos_prueba --curso 5 [--cantidad 1] [--borrar]` |
 | Pruebas unitarias | `python -m pytest tests` |
 
 ## Variables de entorno
@@ -108,6 +110,7 @@ Todas se leen en `backend/core/config.py`. Plantilla completa: [`backend/.env.ex
 | `AUTH_SECRET` | Secreto para firmar tokens (**obligatorio en el VPS**) | temporal |
 | `TOKEN_TTL_MIN` | Duración de la sesión (min) | `480` |
 | `PASSWORD_MIN_LEN` | Largo mínimo de contraseña | `8` |
+| `ZONA_HORARIA` | Hora con que se cuentan los días de actividad | `America/Santiago` |
 | `COHORTE_MIN` | Mínimo de estudiantes para mostrar la comparación | `5` |
 | `CORS_ORIGINS` | Orígenes permitidos si el frontend se sirve aparte | localhost |
 

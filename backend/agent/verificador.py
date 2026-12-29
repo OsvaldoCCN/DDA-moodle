@@ -2,7 +2,7 @@
 
 Primera línea contra alucinaciones: toda cifra de la respuesta debe estar respaldada por los
 datos consultados en el turno, por la conversación o por el mensaje del estudiante. También
-revisa largo, cantidad de preguntas y frases de comparación competitiva.
+revisa largo, cantidad de preguntas, frases de comparación competitiva y reglas propias de cada camino.
 
 Si la respuesta pasa, se entrega sin llamar al juez LLM; si no, el juez revisa solo los
 problemas detectados. Es rápido, reproducible y medible (útil para reportar en la tesis).
@@ -30,6 +30,18 @@ _FRASES_PROHIBIDAS = [
     r"\bel (mejor|peor) del curso\b",
     r"\bfloj[oa]\b",
 ]
+
+
+# Atribuir un mal resultado a la capacidad desmotiva; las causas útiles son las que se pueden cambiar
+_FRASES_CAPACIDAD = [r"\bno (eres|sirves) (buen|para)", r"\bno se te da", r"\bfalta de (capacidad|talento)", r"\bno tienes (facilidad|capacidad|talento)"]
+# Solo se puede afirmar que algo quedó guardado si una herramienta lo hizo en este turno
+_GUARDADO = re.compile(r"\b(ya (lo |la )?guarde|he (guardado|registrado|anotado)|qued[oa] (guardad|registrad|anotad)[oa]|(compromiso|meta) (guardad|registrad)[oa])\b")
+_CONFIRMACIONES = ("Compromiso guardado", "Compromiso actualizado", "Meta guardada")
+# En contención no se mencionan indicadores que presionan
+_PRESION = re.compile(r"\b(racha|promedio|(mas|menos|mejor|peor) que (tus|los|el resto de) companer)")
+_HORA_EN_PUNTO = re.compile(r"\b(\d{1,2}):00\b")
+# Un paso pequeño ("dedica 10 minutos") no es un dato inventado
+_PASO_CORTO = re.compile(r"\b(5|10|15|20|25|30) (min|minutos)\b")
 
 
 def _sin_tildes(texto: str) -> str:
@@ -66,7 +78,7 @@ def _respaldados(fuentes: Iterable[str]) -> Set[str]:
     return validos
 
 
-def verificar(respuesta: str, datos: List[str], contexto: List[str]) -> List[str]:
+def verificar(respuesta: str, datos: List[str], contexto: List[str], camino: str = "") -> List[str]:
     """Devuelve la lista de problemas encontrados (vacía si la respuesta pasa).
 
     datos: resultados de herramientas del turno. contexto: mensaje del estudiante, turnos
@@ -75,7 +87,10 @@ def verificar(respuesta: str, datos: List[str], contexto: List[str]) -> List[str
     problemas: List[str] = []
     texto = respuesta or ""
 
-    sin_respaldo = sorted(numeros(texto) - _respaldados(list(datos) + list(contexto)))
+    cifras = _HORA_EN_PUNTO.sub(r"\1", texto)  # "a las 10:00" es lo mismo que "a las 10"
+    if camino == "contencion":
+        cifras = _PASO_CORTO.sub(" ", cifras)
+    sin_respaldo = sorted(numeros(cifras) - _respaldados(list(datos) + list(contexto)))
     if sin_respaldo:
         problemas.append("cifras sin respaldo en los datos: " + ", ".join(sin_respaldo[:8]))
 
@@ -92,4 +107,10 @@ def verificar(respuesta: str, datos: List[str], contexto: List[str]) -> List[str
         if re.search(patron, plano):
             problemas.append("comparación competitiva o desmotivadora con el curso")
             break
+    if any(re.search(p, plano) for p in _FRASES_CAPACIDAD):
+        problemas.append("atribuye el resultado a la capacidad del estudiante")
+    if _GUARDADO.search(plano) and not any(c in d for d in datos for c in _CONFIRMACIONES):
+        problemas.append("afirma que guardó algo sin que una herramienta lo confirme")
+    if camino == "contencion" and _PRESION.search(plano):
+        problemas.append("menciona racha, promedios o compañeros a un estudiante frustrado")
     return problemas

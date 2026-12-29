@@ -7,9 +7,10 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 class FakeLLM:
     """Imita lo mínimo de ChatOpenAI que usan los nodos."""
+    instrucciones = ""  # últimas que recibió el nodo que redacta
 
-    def __init__(self, entrada_valida=True, pedir_tool=True):
-        self.entrada_valida, self.pedir_tool = entrada_valida, pedir_tool
+    def __init__(self, entrada_valida=True, pedir_tool=True, fase="monitoreo", animo="neutral"):
+        self.entrada_valida, self.pedir_tool, self.fase, self.animo = entrada_valida, pedir_tool, fase, animo
 
     def bind_tools(self, tools):
         return self
@@ -20,7 +21,7 @@ class FakeLLM:
         class _S:
             def invoke(self, _):
                 if schema.__name__ == "Entrada":
-                    return schema(valido=llm.entrada_valida, fase="monitoreo")
+                    return schema(valido=llm.entrada_valida, fase=llm.fase, animo=llm.animo)
                 return schema(aprobado=True)
         return _S()
 
@@ -30,6 +31,7 @@ class FakeLLM:
             return AIMessage(content="", tool_calls=[{"name": "consultar_progreso", "args": {}, "id": "t1"}])
         if "orquestador" in sistema:
             return AIMessage(content="")
+        FakeLLM.instrucciones = sistema
         return AIMessage(content="Vas bien esta semana.")
 
 
@@ -66,9 +68,38 @@ def test_flujo_con_herramienta(grafo):
     assert e["evaluacion_juez"]["estado"] == "aprobado"
 
 
+def test_traza_guarda_argumentos_datos_y_version(grafo, monkeypatch):
+    app = grafo(pedir_tool=True)
+    import agent.servicio as servicio
+    monkeypatch.setattr(servicio, "grafo", app)
+    r = servicio.responder(1, 5, "¿Cómo voy?", [{"usuario": "Hola", "tutor": "Hola"}])
+    assert r["herramientas"] == ["consultar_progreso"]
+    assert r["traza"]["herramientas"] == [
+        {"nombre": "consultar_progreso", "argumentos": {}, "resultado": "Racha semanal: 3"}]
+    assert (r["camino"], r["traza"]["camino"], r["traza"]["animo"]) == ("monitoreo", "monitoreo", "neutral")
+    assert r["traza"]["verificador"] == [] and len(r["version"]) == 12
+
+
 def test_flujo_sin_herramienta(grafo):
+    e = _invocar(grafo(pedir_tool=False, fase="indefinida"))
+    assert [m.type for m in e["messages"]] == ["human", "ai"] and e["camino"] == "general"
+
+
+def test_el_camino_trae_sus_datos_aunque_no_se_pidan(grafo):
     e = _invocar(grafo(pedir_tool=False))
-    assert [m.type for m in e["messages"]] == ["human", "ai"]
+    assert e["camino"] == "monitoreo" and e["messages"][2].name == "consultar_progreso"
+    assert "CAMINO: MONITOREO" in FakeLLM.instrucciones
+
+
+def test_la_frustracion_tiene_prioridad_sobre_la_fase(grafo):
+    e = _invocar(grafo(pedir_tool=False, fase="planificacion", animo="frustrado"))
+    assert e["camino"] == "contencion" and [m.type for m in e["messages"]] == ["human", "ai"]
+    assert "CAMINO: CONTENCIÓN" in FakeLLM.instrucciones
+
+
+def test_rechazo_reconoce_la_frustracion(grafo):
+    e = _invocar(grafo(entrada_valida=False, animo="frustrado"))
+    assert e["camino"] == "rechazo" and e["messages"][-1].content.startswith("Entiendo que esto puede ser frustrante.")
 
 
 def test_rechazo_descarta_plan_del_orquestador(grafo):

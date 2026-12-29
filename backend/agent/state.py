@@ -1,4 +1,4 @@
-from typing import Any, Annotated, Dict, TypedDict
+from typing import Any, Annotated, Dict, Optional, TypedDict
 
 from langgraph.graph.message import add_messages
 
@@ -13,5 +13,8 @@ class AgentState(TypedDict, total=False):
 
     es_valido: bool
     plan_orquestador: Any  # respuesta del orquestador (con tool_calls) o None
+    fase_anterior: Optional[str]  # última fase clara de la sesión
     fase_srl_actual: str
+    animo: str  # neutral | frustrado
+    camino: str  # ver agent/caminos.py
     evaluacion_juez: Dict[str, Any]

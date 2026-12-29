@@ -109,6 +109,8 @@ CREATE TABLE IF NOT EXISTS interacciones_bot (
     tokens_entrada INT NULL,
     tokens_salida INT NULL,
     valoracion TINYINT NULL COMMENT '1 útil, -1 no útil',
+    version_tutor VARCHAR(12) NULL COMMENT 'Huella del código del tutor (agent/*.py)',
+    traza JSON NULL COMMENT 'Herramientas con sus datos, problemas del verificador y modelos usados',
     fecha_hora DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (estudiante_id) REFERENCES estudiantes(id) ON DELETE CASCADE,
     INDEX idx_interacciones_est_curso (estudiante_id, moodle_courseid),
@@ -196,4 +198,32 @@ CREATE TABLE IF NOT EXISTS material_reservado (
     pista TEXT NULL,
     desarrollo MEDIUMTEXT NULL,
     FOREIGN KEY (fragmento_id) REFERENCES material_fragmentos(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Cuánto avanzó cada intento cada día, según la diferencia entre sincronizaciones (ver migracion_trazas.sql)
+CREATE TABLE IF NOT EXISTS actividad_diaria (
+    estudiante_id INT NOT NULL,
+    moodle_courseid INT NOT NULL,
+    fecha DATE NOT NULL,
+    tipo ENUM('quiz', 'scorm') NOT NULL,
+    instancia_id INT NOT NULL,
+    numero_intento INT NOT NULL,
+    segundos INT NOT NULL DEFAULT 0 COMMENT '0: hubo actividad ese día, pero no se sabe cuánta',
+    ultima_actividad DATETIME NOT NULL,
+    PRIMARY KEY (estudiante_id, moodle_courseid, fecha, tipo, instancia_id, numero_intento),
+    FOREIGN KEY (estudiante_id) REFERENCES estudiantes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Uso del sistema: ingresos, vistas del panel, filtros, cambios de meta, errores del tutor
+CREATE TABLE IF NOT EXISTS eventos_uso (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    estudiante_id INT NOT NULL,
+    moodle_courseid INT NULL,
+    visita_id VARCHAR(64) NULL COMMENT 'Una apertura del panel; NULL si el evento lo genera el servidor',
+    tipo VARCHAR(40) NOT NULL,
+    detalle JSON NULL,
+    creado_en DATETIME(3) NOT NULL,
+    FOREIGN KEY (estudiante_id) REFERENCES estudiantes(id) ON DELETE CASCADE,
+    INDEX idx_eventos_est_fecha (estudiante_id, creado_en),
+    INDEX idx_eventos_tipo (tipo, creado_en)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -5,6 +5,7 @@ para poder borrarlos sin tocar datos reales.
 
 Uso (desde backend/):
     python -m scripts.datos_prueba --curso 5            # crea 10 estudiantes
+    python -m scripts.datos_prueba --curso 5 --cantidad 1
     python -m scripts.datos_prueba --curso 5 --borrar   # elimina todos los de prueba
 
 Contraseña inicial de cada uno: la parte del correo antes de la @ (p. ej. prueba01).
@@ -47,7 +48,7 @@ def _fecha_en_semana(rng: random.Random, lunes: date, hoy: date) -> datetime:
     return datetime.combine(dia, datetime.min.time()) + timedelta(hours=rng.randint(9, 22), minutes=rng.randint(0, 59))
 
 
-def crear(course_id: int, semilla: int = 42) -> list[dict]:
+def crear(course_id: int, semilla: int = 42, cantidad: int = len(PERFILES)) -> list[dict]:
     rng = random.Random(semilla)
     hoy = date.today()
     lunes_actual = _lunes(hoy)
@@ -67,8 +68,22 @@ def crear(course_id: int, semilla: int = 42) -> list[dict]:
         catalogo = cur.fetchall()
         scorms = [a["instancia_id"] for a in catalogo if a["tipo"] == "scorm"]
         quizzes = [a["instancia_id"] for a in catalogo if a["tipo"] == "quiz"]
+        # Preguntas reales de cada SCORM, si el material está cargado: así el tutor puede sugerir qué repasar
+        cur.execute(
+            """SELECT p.moodle_scormid, p.formato, f.clave FROM material_paquetes p
+               LEFT JOIN material_fragmentos f ON f.paquete_id = p.id AND f.tipo = 'pregunta'
+               WHERE p.moodle_courseid = %s ORDER BY p.id, f.orden""",
+            (course_id,),
+        )
+        preguntas: dict[int, list[str]] = {}
+        examenes = set()
+        for f in cur.fetchall():
+            if f["formato"] == "examen":
+                examenes.add(f["moodle_scormid"])
+            elif f["clave"]:
+                preguntas.setdefault(f["moodle_scormid"], []).append(f["clave"])
 
-        for i, (nombre, alcance, habilidad, n_semanas, activo_hoy, meta_min) in enumerate(PERFILES, start=1):
+        for i, (nombre, alcance, habilidad, n_semanas, activo_hoy, meta_min) in enumerate(PERFILES[:cantidad], start=1):
             usuario = f"prueba{i:02d}"
             cur.execute(
                 """INSERT INTO estudiantes (moodle_userid, nombre, email, anon_id)
@@ -99,7 +114,8 @@ def crear(course_id: int, semilla: int = 42) -> list[dict]:
             for scorm_id in scorms:
                 if rng.random() > alcance:
                     continue
-                n_preg = rng.randint(3, 6)
+                claves = preguntas.get(scorm_id) or [f"pregunta-{q}" for q in range(1, rng.randint(3, 6) + 1)]
+                n_preg = len(claves)
                 n_int = rng.choices([1, 2, 3], weights=[5, 3, 1])[0]
                 fechas = sorted(fecha() for _ in range(n_int))
                 for intento in range(1, n_int + 1):
@@ -107,8 +123,10 @@ def crear(course_id: int, semilla: int = 42) -> list[dict]:
                     ultimo = intento == n_int
                     completo = (not ultimo) or rng.random() < 0.55 + habilidad * 0.4
                     respondidas = n_preg if completo else rng.randint(0, n_preg - 1)
-                    resultados = {f"pregunta-{q}": rng.random() < p for q in range(1, respondidas + 1)}
-                    suspend = json.dumps({
+                    resultados = {k: rng.random() < p for k in claves[:respondidas]}
+                    # Los exámenes guiados no tienen preguntas: informan los pasos vistos
+                    suspend = json.dumps({"avance": {"vistos": 8 if completo else rng.randint(1, 7), "total": 8}}
+                                         if scorm_id in examenes else {
                         "key": f"prueba/{scorm_id}",
                         "screenId": "cierre" if completo else "en-curso",
                         "answers": {k: ("correcta" if v else "incorrecta") for k, v in resultados.items()},
@@ -142,6 +160,17 @@ def crear(course_id: int, semilla: int = 42) -> list[dict]:
                     )
                     n_quiz += 1
 
+            # Sin sincronizaciones previas, cada intento queda completo en su única fecha conocida
+            for tipo, tabla, instancia, segundos in (
+                    ("scorm", "historico_scorm", "moodle_scormid", "tiempo_invertido_segundos"),
+                    ("quiz", "historico_cuestionarios", "moodle_quizid", "ROUND(minutos_usados * 60)")):
+                cur.execute(
+                    f"""INSERT INTO actividad_diaria (estudiante_id, moodle_courseid, fecha, tipo, instancia_id,
+                                                      numero_intento, segundos, ultima_actividad)
+                        SELECT estudiante_id, moodle_courseid, DATE(fecha_registro), '{tipo}', {instancia},
+                               numero_intento, {segundos}, fecha_registro
+                        FROM {tabla} WHERE estudiante_id = %s""", (est_id,))
+
             con.commit()
             creados.append({
                 "id": est_id, "nombre": nombre, "correo": f"{usuario}@{DOMINIO}", "clave_inicial": usuario,
@@ -169,7 +198,7 @@ def borrar() -> int:
         if ids:
             marcas = ", ".join(["%s"] * len(ids))
             for tabla in ("historico_scorm", "historico_cuestionarios", "resumen_lad_estudiante",
-                          "interacciones_bot", "compromisos_estudiante", "credenciales_estudiante",
+                          "interacciones_bot", "compromisos_estudiante", "actividad_diaria", "eventos_uso", "credenciales_estudiante",
                           "curso_estudiantes"):
                 cur.execute(f"DELETE FROM {tabla} WHERE estudiante_id IN ({marcas})", ids)
             cur.execute(f"DELETE FROM estudiantes WHERE id IN ({marcas})", ids)
@@ -183,12 +212,13 @@ def borrar() -> int:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--curso", type=int, required=True)
+    ap.add_argument("--cantidad", type=int, default=len(PERFILES), choices=range(1, len(PERFILES) + 1), metavar="N")
     ap.add_argument("--borrar", action="store_true", help="Elimina los estudiantes de prueba")
     args = ap.parse_args()
     if args.borrar:
         print(f"Estudiantes de prueba eliminados: {borrar()}")
         return
-    for e in crear(args.curso):
+    for e in crear(args.curso, cantidad=args.cantidad):
         print(json.dumps(e, ensure_ascii=False))
 
 
