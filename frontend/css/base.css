@@ -94,3 +94,13 @@ a { color: var(--color-primary-strong); }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--color-line-strong); border-radius: var(--radius-pill); }
+
+/* Aviso de modo demo (js/config.js) */
+.demo-aviso {
+  display: flex; gap: 12px; align-items: center; justify-content: center; padding: 6px 12px;
+  background: var(--color-accent-soft); color: var(--color-danger); font-size: 14px; font-weight: 600;
+}
+.demo-aviso button {
+  padding: 2px 12px; border: 1px solid currentColor; border-radius: 999px; background: #fff;
+  color: inherit; font: inherit; cursor: pointer;
+}
