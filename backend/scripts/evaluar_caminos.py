@@ -17,8 +17,8 @@ DATOS = {
     "consultar_progreso": "Racha diaria: 3 días seguidos (máxima 6).\nEsta semana: 45 min de una meta de 2 h 0 min (38 %), "
                           "2 días activos, 3 intentos.\nSemana anterior: 50 min; a esta misma altura llevaba 20 min. Va MEJOR: 25 min más que la semana pasada.\nSecciones completadas: 1 de 4.\n"
                           "Comparación anónima: su avance es 35 % y el promedio de sus compañeros 41 %.",
-    "consultar_plazos": "Formativa 2: cierra el 2027-01-07 23:59 (en 9 días).\nSCORM «Función Inversa»: sin fecha, no iniciado.",
-    "consultar_compromisos": "id 4: Terminar el SCORM «Valor Absoluto» · fecha límite 2026-12-27 · pendiente (vencido).",
+    "consultar_plazos": "Formativa 2: cierra el jueves 2027-01-07 23:59 (en 9 días).\nSCORM «Función Inversa»: sin fecha, no iniciado.",
+    "consultar_compromisos": "id 4: Terminar el SCORM «Valor Absoluto» · fecha límite domingo 2026-12-27 · pendiente (vencido).",
     "consultar_lad_estudiante": "Avance total 35 %. Promedio en cuestionarios 52 %, su meta de logro es 60 %.",
     "consultar_rendimiento_cuestionarios": "Formativa 1: 1 intento, 52 %, duró 9 min.",
     "consultar_esfuerzo_scorm": "«Valor Absoluto»: 2 intentos, 25 min, acertó 3 de 5; falló las preguntas 2 y 4.",
@@ -28,12 +28,15 @@ DATOS = {
     "registrar_compromiso": "Compromiso guardado (id 5). Aparecerá en el seguimiento de las próximas conversaciones.",
     "actualizar_compromiso": "Compromiso actualizado.",
     "guardar_meta_semanal": "Meta guardada.",
+    "actualizar_desde_moodle": "Datos recién traídos de Moodle (todas sus actividades): no aparece nada nuevo.",
 }
 
 PLAN = {"usuario": "Quiero hacer la Formativa 2",
         "tutor": "Entonces sería: hacer la Formativa 2 el 2 de enero en la tarde, durante 40 minutos. ¿Lo guardo como compromiso?",
         "fase": "planificacion"}
 CAUSA = {"usuario": "Me fue mal en la Formativa 1", "tutor": "Obtuviste 52 % en 9 minutos. ¿Qué crees que influyó?", "fase": "reflexion"}
+CORRIGE = {"usuario": "hice el de integrales", "tutor": "No encuentro un SCORM relacionado con integrales en este curso. "
+           "¿Podrías especificar cuál fue la actividad que realizaste?", "fase": "monitoreo"}
 GUARDAN = {"registrar_compromiso", "actualizar_compromiso", "guardar_meta_semanal"}
 # Mensajes en los que sí corresponde guardar algo; en el resto, guardar es un error
 DEBEN_GUARDAR = {"sí, dale", "anota que haré la Formativa 2 este sábado a las 10"}
@@ -51,6 +54,7 @@ CASOS = [
     ("contencion", [], "soy malísimo para esto, me dan ganas de botar el ramo"),
     ("contencion", [], "me estresa caleta la prueba y no entiendo los límites laterales"),
     ("general", [], "Hola!"),
+    ("general", [CORRIGE], "me equivoque, era de otro ramo"),
     ("general", [], "¿Para qué sirves tú?"),
 ]
 

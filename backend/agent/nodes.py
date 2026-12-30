@@ -14,7 +14,7 @@ from langgraph.prebuilt import ToolNode
 from pydantic import BaseModel, Field
 
 from agent import caminos
-from agent.contexto import herramientas_del_turno, hoy_texto, proximos_dias, texto as _texto, transcripcion_reciente
+from agent.contexto import calendario, herramientas_del_turno, hoy_texto, proximos_dias, texto as _texto, transcripcion_reciente
 from agent.llm import invocar, llm, llm_rapido
 from agent.verificador import verificar
 from agent.tools import HERRAMIENTAS_ESCRITURA, tools
@@ -97,6 +97,9 @@ Debes decidir tres cosas sobre el ÚLTIMO mensaje del estudiante, usando la conv
    - indefinida: saludos, dudas sobre cómo funciona el sistema o mensajes sin intención clara.
    Si el mensaje solo continúa lo anterior ("sí", "dale", "el jueves"), mantén la FASE_ANTERIOR; si cambia de
    intención, usa la nueva.
+   Si retira o corrige lo que él mismo dijo ("me equivoqué, era de otro ramo", "olvídalo", "no, me confundí") o solo
+   cierra ("gracias", "ok"), es indefinida, sin importar la FASE_ANTERIOR. No lo confundas con equivocarse en una
+   pregunta o actividad ("me equivoqué en la 2"), que sigue siendo monitoreo o reflexion.
 
 3) animo:
    - frustrado: expresa malestar con palabras propias ("estoy chato", "no doy más", "me estresa este ramo", "soy
@@ -146,14 +149,15 @@ Decide qué herramientas necesitas para responder el ÚLTIMO mensaje (puedes usa
 Herramientas que GUARDAN datos (úsalas solo si el estudiante ACEPTA una propuesta concreta que el tutor ya le
 hizo, o si pide expresamente guardar, anotar o fijar un valor concreto). Contar lo que quiere hacer NO basta:
 ante "quiero estudiar derivadas el jueves" no guardes nada, el tutor primero acuerda el plan:
-- registrar_compromiso: un compromiso concreto con fecha límite (calcula la fecha AAAA-MM-DD a partir de hoy).
+- registrar_compromiso: un compromiso concreto y para cuándo. Copia el día con las palabras que se usaron ("el lunes"); el sistema saca la fecha.
 - actualizar_compromiso: cuando cuenta cómo le fue con un compromiso (consulta antes su id si no lo tienes).
 - guardar_meta_semanal: cuando acepta una nueva meta de minutos por semana.
 
 Regla para elegir: si el mensaje nombra un tema de matemática, usa buscar_material con sobre="tema", aunque diga
 "repasar" o "no entiendo" ("no entiendo los logaritmos, ¿dónde los repaso?"). consultar_repaso no sabe buscar temas.
 
-El estudiante y el curso se completan automáticamente. Si el mensaje no requiere datos, no uses herramientas."""
+El estudiante y el curso se completan automáticamente. Si el mensaje no requiere datos, no uses herramientas.
+Tampoco las uses si solo retira o corrige lo que había dicho ("me equivoqué, era de otro ramo", "olvídalo") o agradece."""
     respuesta = invocar(llm_with_tools, [SystemMessage(content=prompt)] + state.get("messages", []))
     # Se guarda aparte: corre en paralelo con la entrada y solo se usa si el mensaje es válido
     return {"plan_orquestador": respuesta if getattr(respuesta, "tool_calls", None) else None}
@@ -214,8 +218,9 @@ REGLAS = """REGLAS DEL TUTOR:
 def nodo_de_camino(camino: str):
     """Crea el nodo que redacta la respuesta de un camino."""
     def nodo(state: Dict[str, Any]) -> Dict[str, Any]:
+        dias = f"\nPróximos días: {calendario(DIAS_PLANIFICABLES)}." if camino == caminos.PLANIFICACION else ""
         prompt = f"""Eres un tutor socrático universitario especializado en el modelo de Aprendizaje Autorregulado (SRL).
-Hoy es {hoy_texto()}.
+Hoy es {hoy_texto()}.{dias}
 
 {caminos.INSTRUCCIONES[camino]}
 

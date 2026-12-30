@@ -99,8 +99,9 @@ def test_plurales_y_guia_no_confunden():
 
 def test_actividad_que_no_esta_en_el_curso():
     r = act.sin_coincidencia("SCORM de integrales", CATALOGO)
-    assert r["no_encontrada"] == "SCORM de integrales" and len(r["disponibles"]) == len(CATALOGO)
-    assert not any(act.sin_coincidencia(n, CATALOGO) for n in ("", "SCORM", CATALOGO[0]["nombre"]))
+    assert r["no_encontrada"] == "SCORM de integrales" and len(r["disponibles"]) == 3  # solo los SCORM
+    assert len(act.sin_coincidencia("integrales", CATALOGO)["disponibles"]) == len(CATALOGO)
+    assert not any(act.sin_coincidencia(n, CATALOGO) for n in ("", "SCORM", "otro SCORM nuevo", CATALOGO[0]["nombre"]))
     base = {"actividad": None, "cambios": [], **r}
     for estado in (act.ACTUALIZADO, act.RECIENTE, act.NO_DISPONIBLE):
         t = act.texto({**base, "estado": estado})

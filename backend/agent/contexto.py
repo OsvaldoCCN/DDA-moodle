@@ -7,9 +7,18 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
+def con_dia(d: date) -> str:
+    """"jueves 2027-01-07": con la fecha sola, el modelo adivina el día de la semana y se equivoca."""
+    return f"{DIAS[d.weekday()]} {d:%Y-%m-%d}"
+
+
 def hoy_texto() -> str:
-    d = date.today()
-    return f"{DIAS[d.weekday()]} {d.isoformat()}"
+    return con_dia(date.today())
+
+
+def calendario(n: int = 14) -> str:
+    """Los próximos días con su fecha, para que el modelo la busque en vez de calcularla."""
+    return "; ".join(con_dia(date.today() + timedelta(days=i)) for i in range(1, n + 1))
 
 
 def proximos_dias(n: int) -> List[str]:

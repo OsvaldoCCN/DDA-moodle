@@ -31,7 +31,7 @@ _cerrojo = threading.Lock()
 _ultimas: Dict[Tuple, Tuple[float, Dict[str, Any]]] = {}
 
 _VACIAS = {"el", "la", "los", "las", "de", "del", "y", "en", "un", "una", "mi", "scorm", "cuestionario", "quiz",
-           "guia", "modulo", "actividad"}
+           "guia", "modulo", "actividad", "otro", "otra", "nuevo", "nueva", "ultimo", "ultima"}
 Estado = Dict[Tuple[str, int, int], Tuple]
 
 
@@ -61,7 +61,11 @@ def sin_coincidencia(nombre: str, catalogo: List[Dict[str, Any]]) -> Dict[str, A
     al escribir u otro nombre, o si de verdad no está en el curso."""
     if not catalogo or not _palabras(nombre) or _parecidas(nombre, catalogo):
         return {}
-    return {"no_encontrada": nombre.strip()[:120], "disponibles": [a["nombre"] for a in catalogo]}
+    # Si dijo qué tipo de actividad era, solo se ofrecen de ese tipo
+    dicho = nombre.lower()
+    tipo = "scorm" if "scorm" in dicho else "quiz" if re.search("quiz|cuestionario|formativa", dicho) else None
+    return {"no_encontrada": nombre.strip()[:120],
+            "disponibles": [a["nombre"] for a in catalogo if tipo in (None, a["tipo"])] or [a["nombre"] for a in catalogo]}
 
 
 def comparar(antes: Estado, despues: Estado, nombres: Dict[Tuple[str, int], str]) -> List[Dict[str, Any]]:

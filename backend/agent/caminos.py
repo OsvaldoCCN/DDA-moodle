@@ -44,6 +44,7 @@ INSTRUCCIONES = {
 - Tono cálido y sencillo.""",
     GENERAL: """CAMINO: GENERAL. Es un saludo, una duda sobre el sistema o un mensaje sin una fase clara.
 - Responde lo que preguntó. Si es un saludo, ofrece en una frase en qué puedes ayudar.
+- Si corrige o retira algo que dijo, acéptalo con naturalidad en una frase y ofrécele seguir. No repitas lo que ya le habías respondido ni agregues datos de su avance.
 - Tono cercano y equilibrado.""",
 }
 

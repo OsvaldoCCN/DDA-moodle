@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from core.db import execute, fetch_all, fetch_one, insert
 from services import lad as lad_service
 from services import uso
+from services.fechas import resolver
 
 ESTADOS_COMPROMISO = ("pendiente", "cumplido", "no_cumplido", "cancelado")
 MAX_DESCRIPCION = 300
@@ -30,11 +31,10 @@ def validar_compromiso(descripcion: str, fecha_limite: str, hoy: date) -> Tuple[
         raise DatoInvalido("La descripción del compromiso es demasiado corta.")
     texto = texto[:MAX_DESCRIPCION]
     limite = None
-    if fecha_limite:
-        try:
-            limite = date.fromisoformat(fecha_limite.strip()[:10])
-        except ValueError as e:
-            raise DatoInvalido("La fecha límite debe tener el formato AAAA-MM-DD.") from e
+    if (fecha_limite or "").strip():
+        limite = resolver(fecha_limite, hoy)
+        if limite is None:
+            raise DatoInvalido(f"No se entiende qué día es «{fecha_limite}». Pregúntale al estudiante la fecha.")
         if limite < hoy:
             raise DatoInvalido("La fecha límite no puede estar en el pasado.")
         if limite > hoy + timedelta(days=60):

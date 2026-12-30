@@ -14,6 +14,7 @@ from typing import Annotated, Literal, Optional
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
+from agent.contexto import con_dia, hoy_texto
 from core.db import fetch_all
 from services import actualizacion as actualizacion_service
 from services import busqueda as busqueda_service
@@ -21,6 +22,7 @@ from services import lad as lad_service
 from services import progreso as progreso_service
 from services import repaso as repaso_service
 from services import tutor as tutor_service
+from services.fechas import resolver
 from services.tutor import DatoInvalido
 
 logger = logging.getLogger(__name__)
@@ -41,7 +43,9 @@ def _lad(estudiante_id: int, moodle_courseid: int):
 @tool
 def actualizar_desde_moodle(estudiante_id: EstudianteId, moodle_courseid: CursoId, actividad: str = "") -> str:
     """Trae de Moodle lo último que hizo el estudiante. Úsala SOLO si dice que acaba de hacer o terminar algo, o que
-    le falta algo en sus datos. En `actividad` pon el nombre del SCORM o cuestionario si lo dijo; si no, déjala vacía."""
+    le falta algo en sus datos. En `actividad` pon el nombre del SCORM o cuestionario solo si
+    el estudiante lo dijo para esto. Si no lo nombra ("hice un SCORM", "hice otro nuevo"), déjala vacía: no la
+    completes con una actividad de la que se habló antes."""
     try:
         return actualizacion_service.texto(actualizacion_service.actualizar(estudiante_id, moodle_courseid, actividad))
     except Exception:
@@ -203,7 +207,7 @@ def consultar_progreso(estudiante_id: EstudianteId, moodle_courseid: CursoId) ->
         p = progreso_service.obtener_progreso(estudiante_id, moodle_courseid, meta)
         r, s, sec, c = p["rachas"], p["semana"], p["secciones"], p["cohorte"]
         lineas = [
-            f"Hoy: {date.today().isoformat()}",
+            f"Hoy: {hoy_texto()}",
             f"Racha: {r['actual']} días seguidos con actividad (máxima {r['maxima']}); sábado y domingo suman, pero no la cortan. "
             + ("Hoy ya tiene actividad." if r["hoy_activo"]
                else "Hoy aún no aparece actividad (Moodle se sincroniza cada cierto rato: puede haber estudiado recién)" + (" (si no estudia hoy, la pierde)." if r["en_riesgo"] else ".")),
@@ -239,10 +243,10 @@ def consultar_plazos(estudiante_id: EstudianteId, moodle_courseid: CursoId) -> s
     la siguiente sección por trabajar. Úsala para planificar la semana o priorizar."""
     try:
         pl = tutor_service.plazos(_lad(estudiante_id, moodle_courseid), datetime.now())
-        lineas = [f"Hoy: {date.today().isoformat()}"]
+        lineas = [f"Hoy: {hoy_texto()}"]
         if pl["cierres"]:
             lineas.append("Cuestionarios por cerrar:")
-            lineas += [f"  - {c['nombre']}: cierra el {c['cierre']:%Y-%m-%d %H:%M} (en {c['dias']} días)" for c in pl["cierres"]]
+            lineas += [f"  - {c['nombre']}: cierra el {con_dia(c['cierre'])} {c['cierre']:%H:%M} (en {c['dias']} días)" for c in pl["cierres"]]
         else:
             lineas.append("No hay cuestionarios pendientes que cierren en las próximas 3 semanas.")
         sig = pl["siguiente_seccion"]
@@ -265,9 +269,9 @@ def consultar_compromisos(estudiante_id: EstudianteId, moodle_courseid: CursoId)
         if not filas:
             return "El estudiante no tiene compromisos registrados."
         hoy = date.today()
-        lineas = [f"Hoy: {hoy.isoformat()}. Compromisos (más reciente primero):"]
+        lineas = [f"Hoy: {con_dia(hoy)}. Compromisos (más reciente primero):"]
         for f in filas:
-            limite = f["fecha_limite"].isoformat() if f["fecha_limite"] else "sin fecha"
+            limite = con_dia(f["fecha_limite"]) if f["fecha_limite"] else "sin fecha"
             vencido = " (VENCIDO)" if f["estado"] == "pendiente" and f["fecha_limite"] and f["fecha_limite"] < hoy else ""
             extra = f" · reflexión: {f['reflexion']}" if f["reflexion"] else ""
             lineas.append(f"  - id {f['id']} | {f['descripcion']} | límite {limite} | {f['estado']}{vencido}{extra}")
@@ -282,14 +286,17 @@ def registrar_compromiso(
     estudiante_id: EstudianteId,
     moodle_courseid: CursoId,
     descripcion: str,
-    fecha_limite: str = "",
+    cuando: str = "",
 ) -> str:
-    """Guarda un compromiso de estudio concreto (qué hará y para cuándo, fecha AAAA-MM-DD).
+    """Guarda un compromiso de estudio concreto (qué hará y para cuándo). En `cuando` copia el día con
+    las palabras de la conversación ("mañana", "el lunes", "2 de enero"); no calcules la fecha.
     Úsala SOLO cuando el estudiante acepte el compromiso que el tutor le propuso, o pida
     expresamente guardarlo; nunca por iniciativa propia."""
     try:
-        cid = tutor_service.registrar_compromiso(estudiante_id, moodle_courseid, descripcion, fecha_limite)
-        return f"Compromiso guardado (id {cid}). Aparecerá en el seguimiento de las próximas conversaciones."
+        cid = tutor_service.registrar_compromiso(estudiante_id, moodle_courseid, descripcion, cuando)
+        limite = resolver(cuando, date.today())
+        fecha = f" con fecha {con_dia(limite)}" if limite else ""
+        return f"Compromiso guardado (id {cid}){fecha}. Aparecerá en el seguimiento de las próximas conversaciones."
     except DatoInvalido as e:
         return f"No se guardó: {e}"
     except Exception:

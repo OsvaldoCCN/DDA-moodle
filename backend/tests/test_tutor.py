@@ -14,7 +14,8 @@ def test_validar_compromiso():
     texto, limite = validar_compromiso("  Terminar   el SCORM de la cadena ", "2026-12-18", HOY)
     assert texto == "Terminar el SCORM de la cadena" and limite == date(2026, 12, 18)
     assert validar_compromiso("Repasar derivadas", "", HOY)[1] is None
-    for desc, fecha in [("x", ""), ("Repasar derivadas", "2026-12-01"), ("Repasar derivadas", "18/12/2026"),
+    assert validar_compromiso("Repasar derivadas", "18/12/2026", HOY)[1] == date(2026, 12, 18)
+    for desc, fecha in [("x", ""), ("Repasar derivadas", "2026-12-01"), ("Repasar derivadas", "cuando pueda"),
                         ("Repasar derivadas", "2027-06-01")]:
         with pytest.raises(DatoInvalido):
             validar_compromiso(desc, fecha, HOY)
@@ -91,3 +92,16 @@ def test_limitador_chat():
         assert not lim.bloqueado("chat:1")
         lim.registrar_fallo("chat:1")
     assert lim.bloqueado("chat:1") and not lim.bloqueado("chat:2")
+
+
+def test_las_fechas_van_con_su_dia_de_la_semana(monkeypatch):
+    """Con la fecha sola el modelo adivina el día y se equivoca."""
+    from datetime import date, datetime
+    from agent import tools
+    monkeypatch.setattr(tools, "_lad", lambda *a: {})
+    monkeypatch.setattr(tools.tutor_service, "plazos", lambda *a: {
+        "cierres": [{"nombre": "Formativa 2", "cierre": datetime(2027, 1, 7, 23, 59), "dias": 9}], "siguiente_seccion": None})
+    monkeypatch.setattr(tools.tutor_service, "compromisos", lambda *a, **k: [
+        {"id": 1, "descripcion": "x", "fecha_limite": date(2027, 1, 9), "estado": "pendiente", "reflexion": None}])
+    assert "cierra el jueves 2027-01-07 23:59" in tools.consultar_plazos.func(1, 7)
+    assert "límite sábado 2027-01-09" in tools.consultar_compromisos.func(1, 7)

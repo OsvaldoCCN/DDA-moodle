@@ -69,6 +69,10 @@ CASOS_ANIMO = [
     ([], None, "¿cómo voy con mi meta?", True, "monitoreo", "neutral"),
     ([], None, "la formativa estaba difícil pero la saqué", True, None, "neutral"),
     ([("Ayúdame a planificar", "¿Qué día podrías hacer la Formativa 2?")], "planificacion", "el jueves en la tarde", True, "planificacion", "neutral"),
+    ([("hice el de integrales", "No encuentro ese SCORM en este curso. ¿Cuál fue?")], "monitoreo", "me equivoque, era de otro ramo", True, "indefinida", "neutral"),
+    ([("¿Me ayudas a planificar?", "¿Qué día podrías hacer la Formativa 2?")], "planificacion", "olvídalo, mejor otro día lo vemos", True, "indefinida", "neutral"),
+    ([("¿Cómo voy?", "Llevas 45 minutos esta semana.")], "monitoreo", "ya, gracias", True, "indefinida", "neutral"),
+    ([("Me fue mal en la formativa", "¿Qué crees que influyó?")], "reflexion", "me equivoqué en la 2 por leer rápido", True, "reflexion", "neutral"),
     ([("Me fue mal en la formativa", "¿Qué crees que influyó?")], "reflexion", "que la hice apurado", True, "reflexion", "neutral"),
     ([("Me fue mal en la formativa", "¿Qué crees que influyó?")], "reflexion", "ya, ¿y cuántos minutos llevo esta semana?", True, "monitoreo", "neutral"),
 ]
