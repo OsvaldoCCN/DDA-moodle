@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 ACTUALIZADO, RECIENTE, NO_DISPONIBLE = "actualizado", "reciente", "no_disponible"
 ESPERA_TODO_S = 180        # entre actualizaciones de todas sus actividades
 ESPERA_ACTIVIDAD_S = 30    # entre actualizaciones de una misma actividad
+ESPERA_FALLIDA_S = 15      # si Moodle no respondió, se puede reintentar pronto (más que el plazo de una actualización del chat)
 A_LA_VEZ = 4
 ACCESOS_S = 15             # la lista de últimos accesos sirve para todo el curso
 
@@ -29,24 +30,38 @@ _turnos = threading.BoundedSemaphore(A_LA_VEZ)
 _cerrojo = threading.Lock()
 _ultimas: Dict[Tuple, Tuple[float, Dict[str, Any]]] = {}
 
-_VACIAS = {"el", "la", "los", "las", "de", "del", "y", "en", "un", "una", "mi", "scorm", "cuestionario", "quiz"}
+_VACIAS = {"el", "la", "los", "las", "de", "del", "y", "en", "un", "una", "mi", "scorm", "cuestionario", "quiz",
+           "guia", "modulo", "actividad"}
 Estado = Dict[Tuple[str, int, int], Tuple]
 
 
 def _palabras(texto: str) -> set:
     plano = unicodedata.normalize("NFD", (texto or "").lower())
     plano = "".join(c for c in plano if unicodedata.category(c) != "Mn")
-    return set(re.findall(r"[a-z0-9]+", plano)) - _VACIAS
+    palabras = set(re.findall(r"[a-z0-9]+", plano)) - _VACIAS
+    return {p[:-1] if len(p) > 3 and p.endswith("s") else p for p in palabras}  # «logaritmos» = «logaritmo»
+
+
+def _parecidas(nombre: str, catalogo: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    buscadas = _palabras(nombre)
+    if not buscadas:
+        return []
+    exactas = [a for a in catalogo if _palabras(a["nombre"]) == buscadas]
+    return exactas or [a for a in catalogo if buscadas <= _palabras(a["nombre"])]
 
 
 def elegir_actividad(nombre: str, catalogo: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """La actividad que nombra el estudiante, solo si no hay dudas; si no, None (se revisan todas)."""
-    buscadas = _palabras(nombre)
-    if not buscadas:
-        return None
-    exactas = [a for a in catalogo if _palabras(a["nombre"]) == buscadas]
-    posibles = exactas or [a for a in catalogo if buscadas <= _palabras(a["nombre"])]
+    posibles = _parecidas(nombre, catalogo)
     return posibles[0] if len(posibles) == 1 else None
+
+
+def sin_coincidencia(nombre: str, catalogo: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Si nombró algo que no calza con ninguna actividad: qué nombró y cuáles hay. El tutor decide si es un error
+    al escribir u otro nombre, o si de verdad no está en el curso."""
+    if not catalogo or not _palabras(nombre) or _parecidas(nombre, catalogo):
+        return {}
+    return {"no_encontrada": nombre.strip()[:120], "disponibles": [a["nombre"] for a in catalogo]}
 
 
 def comparar(antes: Estado, despues: Estado, nombres: Dict[Tuple[str, int], str]) -> List[Dict[str, Any]]:
@@ -107,7 +122,8 @@ def _traer(est: Dict[str, Any], course_id: int, catalogo: List[Dict[str, Any]], 
 
 def actualizar(estudiante_id: int, course_id: int, actividad: str = "", origen: str = "chat",
                plazo_s: float = 10) -> Dict[str, Any]:
-    """Devuelve {estado, actividad (la que se revisó, o None si fueron todas), cambios}. Nunca lanza."""
+    """Devuelve {estado, actividad (la que se revisó, o None si fueron todas), cambios} y, si nombró algo que no
+    está en el curso, lo de sin_coincidencia(). Nunca lanza."""
     una = None
     try:
         filas = fetch_all(
@@ -118,6 +134,7 @@ def actualizar(estudiante_id: int, course_id: int, actividad: str = "", origen: 
         if not filas:
             return {"estado": NO_DISPONIBLE, "actividad": None, "cambios": []}
         una = elegir_actividad(actividad, catalogo)
+        aviso = sin_coincidencia(actividad, catalogo)
     except Exception:
         logger.exception("No se pudo preparar la actualización")
         return {"estado": NO_DISPONIBLE, "actividad": None, "cambios": []}
@@ -129,11 +146,14 @@ def actualizar(estudiante_id: int, course_id: int, actividad: str = "", origen: 
         for k in [k for k, (t, _) in _ultimas.items() if ahora - t > ESPERA_TODO_S]:
             del _ultimas[k]
         previa = _ultimas.get(clave)
-        if previa and ahora - previa[0] < (ESPERA_ACTIVIDAD_S if una else ESPERA_TODO_S):
-            r = previa[1]
-            return {**r, "estado": RECIENTE if r["estado"] == ACTUALIZADO else r["estado"]}
+        espera = ESPERA_ACTIVIDAD_S if una else ESPERA_TODO_S
+        if previa and previa[1]["estado"] == NO_DISPONIBLE and not previa[1].get("en_curso"):
+            espera = ESPERA_FALLIDA_S
+        if previa and ahora - previa[0] < espera:
+            r = {k: v for k, v in previa[1].items() if k != "en_curso"}
+            return {**r, **aviso, "estado": RECIENTE if r["estado"] == ACTUALIZADO else r["estado"]}
         # Se reserva antes de consultar: dos pedidos seguidos no hacen el trabajo dos veces
-        _ultimas[clave] = (ahora, {"estado": NO_DISPONIBLE, "actividad": nombre, "cambios": []})
+        _ultimas[clave] = (ahora, {"estado": NO_DISPONIBLE, "actividad": nombre, "cambios": [], "en_curso": True})
 
     resultado = {"estado": NO_DISPONIBLE, "actividad": nombre, "cambios": []}
     if _turnos.acquire(timeout=2):
@@ -150,8 +170,9 @@ def actualizar(estudiante_id: int, course_id: int, actividad: str = "", origen: 
     with _cerrojo:
         _ultimas[clave] = (time.monotonic(), resultado)
     uso.registrar(estudiante_id, "actualizacion_moodle", course_id,
-                  {"origen": origen, "estado": resultado["estado"], "actividad": nombre, "cambios": len(resultado["cambios"])})
-    return resultado
+                  {"origen": origen, "estado": resultado["estado"], "actividad": nombre, "cambios": len(resultado["cambios"]),
+                   **({"no_encontrada": aviso["no_encontrada"]} if aviso else {})})
+    return {**resultado, **aviso}
 
 
 _ESTADOS = {"completed": "completado", "passed": "completado", "finished": "terminado", "incomplete": "sin terminar",
@@ -160,6 +181,16 @@ _ESTADOS = {"completed": "completado", "passed": "completado", "finished": "term
 
 def texto(r: Dict[str, Any]) -> str:
     """Resultado para el tutor."""
+    if r.get("no_encontrada"):
+        aviso = (f"IMPORTANTE: ninguna actividad de este curso se llama «{r['no_encontrada']}». Las que hay son: "
+                 f"{'; '.join(r['disponibles'])}. Si una es claramente la misma (mal escrita, en plural o con otro nombre), "
+                 "responde sobre esa y nómbrala como aparece aquí. Si no, dile con claridad que no encuentras esa actividad en "
+                 "este curso y pregúntale cuál fue; puedes mencionar una o dos, sin listarlas todas. En ese caso NO le digas que "
+                 "la abra de nuevo, que salió mal ni que no quedó registrada.")
+        if r["cambios"]:
+            return f"{aviso}\n{texto({**r, 'no_encontrada': None})}"
+        return aviso + (" Moodle además no respondió: los otros datos de este turno son ANTERIORES." if r["estado"] == NO_DISPONIBLE
+                        else " Se revisaron todas en Moodle y no hay nada nuevo.")
     if r["estado"] == NO_DISPONIBLE:
         return ("IMPORTANTE: Moodle no respondió, así que NO ves lo que acaba de hacer. Empieza por decírselo, y que puede "
                 "demorar un rato en aparecer. Los demás datos de este turno son ANTERIORES: no los presentes como lo que "

@@ -90,6 +90,26 @@ CATALOGO = [{"tipo": "scorm", "instancia_id": 1, "nombre": "Función Inversa"},
             {"tipo": "quiz", "instancia_id": 2, "nombre": "Formativa 12"}]
 
 
+def test_plurales_y_guia_no_confunden():
+    catalogo = [{"tipo": "scorm", "instancia_id": 1, "nombre": "Función Logaritmo"},
+                {"tipo": "scorm", "instancia_id": 2, "nombre": "Inecuaciones"}]
+    assert act.elegir_actividad("logaritmos", catalogo)["instancia_id"] == 1
+    assert act.elegir_actividad("guía de inecuaciones", catalogo)["instancia_id"] == 2
+
+
+def test_actividad_que_no_esta_en_el_curso():
+    r = act.sin_coincidencia("SCORM de integrales", CATALOGO)
+    assert r["no_encontrada"] == "SCORM de integrales" and len(r["disponibles"]) == len(CATALOGO)
+    assert not any(act.sin_coincidencia(n, CATALOGO) for n in ("", "SCORM", CATALOGO[0]["nombre"]))
+    base = {"actividad": None, "cambios": [], **r}
+    for estado in (act.ACTUALIZADO, act.RECIENTE, act.NO_DISPONIBLE):
+        t = act.texto({**base, "estado": estado})
+        assert "no encuentras esa actividad" in t and "sugiérele abrirlo" not in t
+        assert ("ANTERIORES" in t) == (estado == act.NO_DISPONIBLE)
+    nuevo = {"tipo": "scorm", "nombre": "Inecuaciones", "intento": 1, "estado": "completed", "minutos": 5}
+    assert "Novedades: «Inecuaciones»" in act.texto({**base, "estado": act.ACTUALIZADO, "cambios": [nuevo]})
+
+
 def test_elegir_actividad_solo_sin_dudas():
     elegir = lambda n: (act.elegir_actividad(n, CATALOGO) or {}).get("nombre")
     assert elegir("el SCORM de funcion inversa") == "Función Inversa"
