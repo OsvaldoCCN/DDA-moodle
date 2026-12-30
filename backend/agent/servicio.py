@@ -12,6 +12,8 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from agent.caminos import fase_anterior
 from agent.contexto import texto
 from agent.graph import app as grafo
+from agent.llm import plazo
+from core.config import settings
 
 MAX_RESULTADO_TRAZA = 6000
 
@@ -47,7 +49,7 @@ def responder(estudiante_id: int, course_id: int, mensaje: str, turnos: List[Dic
     """Ejecuta el grafo con los turnos previos de la sesión y devuelve la respuesta con métricas."""
     inicio = time.perf_counter()
     previa = fase_anterior(turnos)
-    with get_usage_metadata_callback() as uso:
+    with get_usage_metadata_callback() as uso, plazo(settings.chat_plazo_s):
         estado = grafo.invoke({
             "messages": _mensajes(turnos, mensaje),
             "estudiante_id": estudiante_id,

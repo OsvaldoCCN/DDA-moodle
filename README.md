@@ -112,6 +112,7 @@ Todas se leen en `backend/core/config.py`. Plantilla completa: [`backend/.env.ex
 | `EMBEDDINGS_MODEL` | Modelo que vectoriza el material del curso | `qwen/qwen3-embedding-8b` |
 | `QDRANT_URL`, `QDRANT_API_KEY` | Base vectorial; sin URL, el tutor busca por palabras | — |
 | `CHAT_MAX_POR_HORA` | Mensajes al tutor por estudiante por hora | `30` |
+| `CHAT_PLAZO_S` | Segundos que el tutor insiste con el modelo antes de avisar que no pudo | `40` |
 | `CHAT_TURNOS_CONTEXTO` | Turnos de la sesión que recuerda el tutor | `6` |
 | `AUTH_SECRET` | Secreto para firmar tokens (**obligatorio en el VPS**) | temporal |
 | `TOKEN_TTL_MIN` | Duración de la sesión (min) | `480` |

@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from agent import caminos
 from agent.contexto import herramientas_del_turno, hoy_texto, proximos_dias, texto as _texto, transcripcion_reciente
-from agent.llm import llm, llm_rapido
+from agent.llm import invocar, llm, llm_rapido
 from agent.verificador import verificar
 from agent.tools import HERRAMIENTAS_ESCRITURA, tools
 from services import busqueda
@@ -40,6 +40,8 @@ def tool_node(state: Dict[str, Any], config: RunnableConfig) -> Dict[str, Any]:
 llm_with_tools = llm.bind_tools(tools)
 
 TURNOS_CONTEXTO_ENTRADA = 3
+# La entrada y el juez tienen salida si el modelo no responde: no deben gastar el plazo de los demás
+MAXIMO_OPCIONAL_S = 12
 ACTUALIZAR = "actualizar_desde_moodle"
 
 DIAS_PLANIFICABLES = 14
@@ -112,8 +114,8 @@ def entrada_node(state: Dict[str, Any]) -> Dict[str, Any]:
     contenido = (f"FASE_ANTERIOR: {previa or 'ninguna'}\n\n<<CONVERSACION_RECIENTE>>\n{contexto}\n<</CONVERSACION_RECIENTE>>\n\n"
                  f"<<ULTIMO_MENSAJE>>\n{state.get('user_message', '')}\n<</ULTIMO_MENSAJE>>")
     try:
-        r = llm_rapido.with_structured_output(Entrada, method="function_calling").invoke(
-            [SystemMessage(content=PROMPT_ENTRADA), HumanMessage(content=contenido)])
+        r = invocar(llm_rapido.with_structured_output(Entrada, method="function_calling"),
+                    [SystemMessage(content=PROMPT_ENTRADA), HumanMessage(content=contenido)], MAXIMO_OPCIONAL_S)
         valido, fase, animo = r.valido, r.fase, r.animo
     except Exception:
         # Ante una falla del clasificador se deja pasar: el juez sigue protegiendo el muro socrático
@@ -152,7 +154,7 @@ Regla para elegir: si el mensaje nombra un tema de matemática, usa buscar_mater
 "repasar" o "no entiendo" ("no entiendo los logaritmos, ¿dónde los repaso?"). consultar_repaso no sabe buscar temas.
 
 El estudiante y el curso se completan automáticamente. Si el mensaje no requiere datos, no uses herramientas."""
-    respuesta = llm_with_tools.invoke([SystemMessage(content=prompt)] + state.get("messages", []))
+    respuesta = invocar(llm_with_tools, [SystemMessage(content=prompt)] + state.get("messages", []))
     # Se guarda aparte: corre en paralelo con la entrada y solo se usa si el mensaje es válido
     return {"plan_orquestador": respuesta if getattr(respuesta, "tool_calls", None) else None}
 
@@ -222,7 +224,7 @@ Hoy es {hoy_texto()}.
 {REGLAS}
 
 Si las instrucciones del CAMINO y las reglas se contradicen, valen las del CAMINO, salvo la regla 1."""
-        return {"messages": [llm.invoke([SystemMessage(content=prompt)] + state.get("messages", []))]}
+        return {"messages": [invocar(llm, [SystemMessage(content=prompt)] + state.get("messages", []))]}
     return nodo
 
 
@@ -277,8 +279,8 @@ respuesta_corregida corrigiendo SOLO eso y conservando los datos correctos de la
     contenido = (f"MENSAJE DEL ESTUDIANTE:\n{state.get('user_message', '')}\n\n"
                  f"DATOS CONSULTADOS:\n{datos}\n\nRESPUESTA PROPUESTA:\n{texto}")
     try:
-        v = llm.with_structured_output(Veredicto, method="function_calling").invoke(
-            [SystemMessage(content=prompt), HumanMessage(content=contenido)])
+        v = invocar(llm.with_structured_output(Veredicto, method="function_calling"),
+                    [SystemMessage(content=prompt), HumanMessage(content=contenido)], MAXIMO_OPCIONAL_S)
     except Exception:
         logger.exception("Falló el juez; se entrega el borrador")
         return {"evaluacion_juez": {"estado": "sin_evaluar", "verificador": problemas}}

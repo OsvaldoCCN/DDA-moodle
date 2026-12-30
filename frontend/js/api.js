@@ -14,26 +14,33 @@
 (function () {
   var C = window.CONFIG;
 
+  var ESPERA_MS = 45000, CHAT_ESPERA_MS = 60000; // el servidor se rinde antes (CHAT_PLAZO_S)
+
   function ApiError(message, status) { var e = new Error(message); e.status = status; return e; }
 
-  async function http(method, path, body, alSalir) {
+  async function http(method, path, body, alSalir, esperaMs) {
     var headers = { "Content-Type": "application/json" };
     var token = SESSION.token();
     if (token) headers.Authorization = "Bearer " + token;
-    var res = await fetch(C.API_URL + path, {
-      method: method, headers: headers, body: body ? JSON.stringify(body) : undefined,
-      keepalive: !!alSalir // termina de enviarse aunque se cierre la página
-    });
-    if (!res.ok) {
-      var detalle = "Error " + res.status;
-      try {
-        var j = await res.json();
-        if (typeof j.detail === "string") detalle = j.detail;
-        else if (Array.isArray(j.detail)) detalle = "Revisa los datos ingresados.";
-      } catch (e) { /* sin cuerpo JSON */ }
-      throw ApiError(detalle, res.status);
-    }
-    return res.json();
+    // Sin este límite, si la red se corta el navegador puede quedar esperando varios minutos
+    var corte = new AbortController(), reloj = setTimeout(function () { corte.abort(); }, esperaMs || ESPERA_MS);
+    try {
+      var res = await fetch(C.API_URL + path, {
+        method: method, headers: headers, body: body ? JSON.stringify(body) : undefined,
+        signal: corte.signal,
+        keepalive: !!alSalir // termina de enviarse aunque se cierre la página
+      });
+      if (!res.ok) {
+        var detalle = "Error " + res.status;
+        try {
+          var j = await res.json();
+          if (typeof j.detail === "string") detalle = j.detail;
+          else if (Array.isArray(j.detail)) detalle = "Revisa los datos ingresados.";
+        } catch (e) { /* sin cuerpo JSON */ }
+        throw ApiError(detalle, res.status);
+      }
+      return await res.json();
+    } finally { clearTimeout(reloj); }
   }
 
   var q = function (courseId) { return "?course_id=" + encodeURIComponent(courseId); };
@@ -49,7 +56,7 @@
       return http("PUT", "/api/metas", { course_id: Number(courseId), meta_nota_porcentaje: Number(nota), meta_minutos_semanales: Number(minutos) });
     },
     chat: function (courseId, mensaje, sessionId) {
-      return http("POST", "/api/chat", { course_id: Number(courseId), mensaje: mensaje, session_id: sessionId || null });
+      return http("POST", "/api/chat", { course_id: Number(courseId), mensaje: mensaje, session_id: sessionId || null }, false, CHAT_ESPERA_MS);
     },
     historial: function (courseId) { return http("GET", "/api/chat/historial" + q(courseId)); },
     saludo: function (courseId) { return http("GET", "/api/chat/saludo" + q(courseId)); },

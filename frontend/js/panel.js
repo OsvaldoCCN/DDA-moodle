@@ -454,7 +454,8 @@
       if (out.guardo_datos) cargarCurso().catch(function () {});
     } catch (e) {
       if (manejarAuth(e)) return;
-      typing.textContent = e && e.status === 429 ? e.message : "No pude responder en este momento. Intenta de nuevo en unos segundos.";
+      typing.textContent = e && e.status === 429 ? e.message : "Hay problemas de conexión y no alcancé a responderte. Dejé tu mensaje abajo para que lo envíes de nuevo en un momento.";
+      if (!$("msg").value) $("msg").value = text;
     }
     $("sendBtn").disabled = false; $("msgs").scrollTop = $("msgs").scrollHeight;
   }

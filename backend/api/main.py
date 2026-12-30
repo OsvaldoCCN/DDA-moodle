@@ -183,6 +183,7 @@ def chat(datos: ChatIn, sesion: Sesion = Depends(sesion_completa)):
     limitador_chat.registrar_fallo(clave)
 
     # Import diferido: el grafo carga el cliente LLM, innecesario para el resto de rutas
+    from agent.llm import SinTiempo
     from agent.servicio import responder
 
     turnos = []
@@ -194,6 +195,11 @@ def chat(datos: ChatIn, sesion: Sesion = Depends(sesion_completa)):
             logger.exception("No se pudo leer el contexto de la sesión; se continúa sin él")
     try:
         r = responder(sesion.estudiante_id, datos.course_id, mensaje, turnos)
+    except SinTiempo as e:
+        logger.error("El tutor no alcanzó a responder: %s", e)
+        uso_service.registrar(sesion.estudiante_id, "chat_error", datos.course_id,
+                              {"sesion": datos.session_id, "mensaje": mensaje, "error": "SinTiempo"})
+        raise HTTPException(504, "El tutor no logró conectarse a tiempo.") from e
     except Exception as e:
         logger.exception("Falló el agente")
         uso_service.registrar(sesion.estudiante_id, "chat_error", datos.course_id,

@@ -19,13 +19,13 @@ class FakeLLM:
         llm = self
 
         class _S:
-            def invoke(self, _):
+            def invoke(self, _, **kw):
                 if schema.__name__ == "Entrada":
                     return schema(valido=llm.entrada_valida, fase=llm.fase, animo=llm.animo)
                 return schema(aprobado=True)
         return _S()
 
-    def invoke(self, mensajes):
+    def invoke(self, mensajes, **kw):
         sistema = mensajes[0].content
         if "orquestador" in sistema and self.pedir_tool:
             return AIMessage(content="", tool_calls=[{"name": "consultar_progreso", "args": {}, "id": "t1"}])
@@ -125,7 +125,7 @@ def test_actualizar_desde_moodle_va_antes_que_las_demas(grafo, monkeypatch):
                         lambda estudiante_id, moodle_courseid, actividad="": orden.append("actualizar") or "al día")
     monkeypatch.setattr(agent.tools.consultar_progreso, "func",
                         lambda estudiante_id, moodle_courseid: orden.append("progreso") or "45 min")
-    monkeypatch.setattr(agent.nodes, "llm_with_tools", type("L", (), {"invoke": lambda s, m: AIMessage(content="", tool_calls=[
+    monkeypatch.setattr(agent.nodes, "llm_with_tools", type("L", (), {"invoke": lambda s, m, **kw: AIMessage(content="", tool_calls=[
         {"name": "consultar_progreso", "args": {}, "id": "a"}, {"name": "actualizar_desde_moodle", "args": {}, "id": "b"}])})())
     e = _invocar(app)
     assert orden == ["actualizar", "progreso"]

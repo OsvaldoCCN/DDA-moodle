@@ -85,6 +85,8 @@ class Settings:
 
     # Tutor
     chat_max_por_hora: int = field(default_factory=lambda: _env_int("CHAT_MAX_POR_HORA", 30))
+    # Lo máximo que se insiste con el modelo en un mensaje. El navegador espera un poco más (CHAT_ESPERA_MS, js/api.js)
+    chat_plazo_s: int = field(default_factory=lambda: max(5, _env_int("CHAT_PLAZO_S", 40)))
     chat_turnos_contexto: int = field(default_factory=lambda: _env_int("CHAT_TURNOS_CONTEXTO", 6))
 
     # Autenticación
